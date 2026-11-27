@@ -76,3 +76,23 @@ def can_afford_extra_poll(status: QuotaStatus, extra_cost: int, reserve: int) ->
     if status.remaining is None:
         return False
     return status.remaining - extra_cost - reserve >= status.projected_need
+
+
+def interval_costs(run_cost: int, remaining: int | None, now: datetime, reset_day: int,
+                   options: list[int]) -> list[dict]:
+    """Projected credit use until the next reset for each update-interval choice."""
+    reset = next_reset(now, reset_day)
+    days_left = max(0.0, (reset - now).total_seconds() / 86400.0)
+    rows = []
+    for minutes in options:
+        per_day = run_cost * runs_per_day(minutes)
+        need = per_day * days_left
+        rows.append({
+            "minutes": int(minutes),
+            "runs_per_day": round(runs_per_day(minutes), 1),
+            "credits_per_day": round(per_day),
+            "credits_per_30_days": round(per_day * 30),
+            "credits_until_reset": round(need),
+            "fits_quota": None if remaining is None else bool(remaining >= need),
+        })
+    return rows

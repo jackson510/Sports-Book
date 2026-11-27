@@ -74,6 +74,14 @@ class RunLog(Base):
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+class AppSetting(Base):
+    """Runtime settings changed from the dashboard (e.g. the update interval)."""
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(256))
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class Opportunity(Base):
     """+EV / arbitrage opportunities seen, keyed so the same one isn't alerted twice."""
     __tablename__ = "opportunities"

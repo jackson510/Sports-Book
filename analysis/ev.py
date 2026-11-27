@@ -7,7 +7,7 @@ from analysis.fair import with_fair
 
 COLUMNS = ["game_id", "sport", "home_team", "away_team", "commence_time", "book", "book_title", "market",
            "outcome", "point", "price", "fair_prob", "fair_american", "fair_source", "n_books", "edge_pct",
-           "ev_per_100", "kelly_pct", "suspicious"]
+           "ev_per_100", "kelly_pct", "suspicious", "pulled_at", "book_last_update"]
 
 
 def find_ev(df: pd.DataFrame, fair: pd.DataFrame, min_edge_pct: float = 2.0, max_edge_pct: float = 25.0,
@@ -36,4 +36,7 @@ def find_ev(df: pd.DataFrame, fair: pd.DataFrame, min_edge_pct: float = 2.0, max
     d["suspicious"] = d["edge_pct"] > max_edge_pct
     d["fair_american"] = d["fair_american"].round(0)
     d["fair_prob"] = d["fair_prob"].round(4)
+    for c in ("pulled_at", "book_last_update"):
+        if c not in d.columns:
+            d[c] = pd.NaT
     return d.sort_values("edge_pct", ascending=False)[COLUMNS].reset_index(drop=True)

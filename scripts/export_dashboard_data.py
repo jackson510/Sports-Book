@@ -29,10 +29,16 @@ from core.config import enabled_sports, load_config, sport_label  # noqa: E402
 from db import repository as repo  # noqa: E402
 from db.database import get_engine  # noqa: E402
 from scheduler.pipeline import bettable_books  # noqa: E402
+from scheduler.quota import next_reset  # noqa: E402
+from scheduler.settings import effective_interval  # noqa: E402
 
 
 def iso(ts) -> str:
     return pd.Timestamp(ts).tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def opt_iso(ts) -> str:
+    return "" if ts is None or pd.isna(ts) else iso(ts)
 
 
 def cell(market: str, price, point) -> str:
@@ -82,6 +88,7 @@ def main() -> int:
                 "score": round(point_score(r.market, r.outcome, 0.0 if pd.isna(r.point) else r.point), 2),
                 "decimal": round(american_to_decimal(r.price), 4),
                 "fair": "" if pd.isna(r.fair_american) else cell(r.market, r.fair_american, r.point),
+                "pulled_at": iso(r.pulled_at), "book_updated": opt_iso(r.book_last_update),
             })
 
         for r in res.ev.itertuples(index=False):
@@ -92,6 +99,7 @@ def main() -> int:
                 "fair": format_american(r.fair_american), "fair_source": r.fair_source,
                 "edge_pct": f"{r.edge_pct:.2f}", "ev_per_100": f"{r.ev_per_100:.2f}",
                 "kelly_pct": f"{r.kelly_pct:.2f}", "suspicious": "yes" if r.suspicious else "no",
+                "pulled_at": opt_iso(r.pulled_at), "book_updated": opt_iso(r.book_last_update),
             })
 
         near = float(cfg["analysis"].get("arbitrage", {}).get("near_miss_pct", 1.0))
@@ -109,6 +117,7 @@ def main() -> int:
                     "leg": i + 1, "book": lg["book"], "book_title": lg["book_title"],
                     "bet": describe_bet(a.market, lg["outcome"], lg["point"]),
                     "price": format_american(lg["price"]), "decimal": round(american_to_decimal(lg["price"]), 6),
+                    "pulled_at": opt_iso(lg.get("pulled_at")), "book_updated": opt_iso(lg.get("book_last_update")),
                 })
 
         h = add_consensus(history)
@@ -140,6 +149,7 @@ def main() -> int:
                 "consensus": "" if r.consensus_point is None or pd.isna(r.consensus_point) else line_txt(
                     r.market, r.consensus_point),
                 "reason": r.reason,
+                "pulled_at": opt_iso(r.pulled_at), "book_updated": opt_iso(r.book_last_update),
             })
 
     def write(name, rows, id_prefix):
@@ -157,10 +167,19 @@ def main() -> int:
 
     q = repo.latest_quota(engine) or {}
     last = repo.last_pull_time(engine)
+    runs = repo.recent_runs(engine, limit=10)
+    run_cost = 0
+    if not runs.empty:
+        full = runs[(runs["credits"] > 0) & (runs["trigger"] != "near_kickoff")]
+        run_cost = int(full["credits"].iloc[0]) if not full.empty else int(runs["credits"].max())
+    if not run_cost:
+        run_cost = 9 * len(enabled_sports(cfg))
     pd.DataFrame([{
         "last_updated": iso(last) if last else "",
         "credits_remaining": q.get("remaining", ""), "credits_used": q.get("used", ""),
         "mode": "sample" if args.demo else "live",
+        "interval_minutes": effective_interval(cfg, engine), "credits_per_update": run_cost,
+        "quota_resets": next_reset(now, int(cfg["quota"]["reset_day_of_month"])).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }]).to_csv(out / "status.csv", index=False)
     print("status.csv: 1 row")
     return 0

@@ -6,7 +6,8 @@ import pandas as pd
 from analysis.fair import prepare
 
 COLUMNS = ["game_id", "sport", "home_team", "away_team", "commence_time", "book", "book_title", "market",
-           "outcome", "point", "price", "consensus_point", "consensus_prob_pct", "deviation", "reason"]
+           "outcome", "point", "price", "consensus_point", "consensus_prob_pct", "deviation", "reason",
+           "pulled_at", "book_last_update"]
 
 
 def find_outliers(df: pd.DataFrame, cfg_outliers: dict, min_books: int = 3) -> pd.DataFrame:
@@ -41,7 +42,9 @@ def find_outliers(df: pd.DataFrame, cfg_outliers: dict, min_books: int = 3) -> p
                                                        "commence_time", "book", "book_title", "market",
                                                        "outcome", "point", "price", "consensus_point")},
                          "consensus_prob_pct": round(r.consensus_prob * 100, 2),
-                         "deviation": round(dev, 2), "reason": reason})
+                         "deviation": round(dev, 2), "reason": reason,
+                         "pulled_at": getattr(r, "pulled_at", None),
+                         "book_last_update": getattr(r, "book_last_update", None)})
     out = pd.DataFrame(rows, columns=COLUMNS)
     if not out.empty:
         # both sides of a two-way market deviate together; keep the larger per book/market
@@ -59,6 +62,7 @@ def find_outliers(df: pd.DataFrame, cfg_outliers: dict, min_books: int = 3) -> p
             "outcome": "", "point": None, "price": None, "consensus_point": None, "consensus_prob_pct": None,
             "deviation": round((r.pulled_at - r.book_last_update).total_seconds() / 60),
             "reason": f"odds not updated for {int((r.pulled_at - r.book_last_update).total_seconds() // 60)} min",
+            "pulled_at": r.pulled_at, "book_last_update": r.book_last_update,
         } for r in stale.itertuples(index=False)]
         if stale_rows:
             out = pd.concat([out, pd.DataFrame(stale_rows, columns=COLUMNS)], ignore_index=True)

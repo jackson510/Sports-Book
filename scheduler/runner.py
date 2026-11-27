@@ -13,6 +13,7 @@ from core.config import enabled_sports, sport_label
 from db import repository as repo
 from scheduler.pipeline import check_quota, run_cycle
 from scheduler.quota import can_afford_extra_poll
+from scheduler.settings import effective_interval
 
 log = logging.getLogger("scheduler")
 
@@ -46,6 +47,8 @@ def sports_near_kickoff(cfg: dict, engine, now: datetime) -> list[str]:
 
 def near_kickoff_tick(cfg: dict, engine, provider) -> None:
     now = datetime.now(timezone.utc)
+    if int(cfg["schedule"]["interval_minutes"]) <= int(cfg["schedule"]["near_kickoff"]["interval_minutes"]):
+        return  # the main job already polls at least this often
     due = sports_near_kickoff(cfg, engine, now)
     if not due:
         return
@@ -67,10 +70,26 @@ def near_kickoff_tick(cfg: dict, engine, provider) -> None:
     run_cycle(cfg, engine, provider, sports=due, trigger="near_kickoff")
 
 
+def apply_interval_setting(cfg: dict, engine, sched) -> bool:
+    """Reschedule the main job if the interval saved in the dashboard changed. Returns True if it did."""
+    wanted = effective_interval(cfg, engine)
+    if wanted == int(cfg["schedule"]["interval_minutes"]):
+        return False
+    old = cfg["schedule"]["interval_minutes"]
+    cfg["schedule"]["interval_minutes"] = wanted  # quota projection reads this too
+    sched.reschedule_job("fetch_and_analyze", trigger=main_trigger(wanted))
+    sched.modify_job("fetch_and_analyze", name=f"fetch+analyze every {wanted} min")
+    nxt = main_trigger(wanted).get_next_fire_time(None, datetime.now(timezone.utc))
+    log.info("Update interval changed from %s to %s min (next run %s)", old, wanted,
+             f"{nxt:%Y-%m-%d %H:%M %Z}" if nxt else "n/a")
+    return True
+
+
 def build_scheduler(cfg: dict, engine, provider) -> BlockingScheduler:
     sched = BlockingScheduler(timezone=timezone.utc,
                               job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 600})
-    interval = int(cfg["schedule"]["interval_minutes"])
+    interval = effective_interval(cfg, engine)
+    cfg["schedule"]["interval_minutes"] = interval
     sched.add_job(run_cycle, main_trigger(interval), args=[cfg, engine, provider], kwargs={"trigger": "scheduled"},
                   id="fetch_and_analyze", name=f"fetch+analyze every {interval} min")
     nk = cfg["schedule"]["near_kickoff"]
@@ -78,6 +97,8 @@ def build_scheduler(cfg: dict, engine, provider) -> BlockingScheduler:
         sched.add_job(near_kickoff_tick, IntervalTrigger(minutes=int(nk["interval_minutes"]), timezone=timezone.utc),
                       args=[cfg, engine, provider], id="near_kickoff",
                       name=f"near-kickoff poll every {nk['interval_minutes']} min")
+    sched.add_job(apply_interval_setting, IntervalTrigger(minutes=1, timezone=timezone.utc),
+                  args=[cfg, engine, sched], id="watch_settings", name="apply interval changes from the dashboard")
     return sched
 
 

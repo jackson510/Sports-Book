@@ -23,6 +23,8 @@ from analysis.report import describe_bet, run_analysis  # noqa: E402
 from core.config import enabled_sports, load_config, resolve_db_url, sport_label  # noqa: E402
 from db import repository as repo  # noqa: E402
 from db.database import get_engine  # noqa: E402
+from scheduler.quota import interval_costs  # noqa: E402
+from scheduler.settings import effective_interval, interval_options, save_interval  # noqa: E402
 
 st.set_page_config(page_title="Sports-Book: NFL & NCAAF line shopping", layout="wide")
 
@@ -80,6 +82,15 @@ def local(ts) -> str:
     if ts is None or pd.isna(ts):
         return "never"
     return pd.Timestamp(ts).tz_convert(TZ).strftime("%a %b %d, %I:%M %p %Z")
+
+
+def clock(ts) -> str:
+    """Short local time for a timestamp, e.g. '12:51 PM' (with the date if it isn't today)."""
+    if ts is None or pd.isna(ts):
+        return ""
+    t = pd.Timestamp(ts).tz_convert(TZ)
+    today = pd.Timestamp.now(tz=TZ).date()
+    return t.strftime("%I:%M %p").lstrip("0") if t.date() == today else t.strftime("%m/%d %I:%M %p")
 
 
 def matchup(df: pd.DataFrame) -> pd.Series:
@@ -170,7 +181,8 @@ def odds_board(latest: pd.DataFrame, market: str, books: list[str], fair_df: pd.
     bettable = df[df["book"].isin(books)]
     flags = best_flags(bettable).reindex(df.index, fill_value=False)
     df["best"] = flags
-    df["cell"] = [cell_text(market, p, pt) for p, pt in zip(df["price"], df["point"])]
+    df["cell"] = [f"{cell_text(market, p, pt)} · {clock(t)}"
+                  for p, pt, t in zip(df["price"], df["point"], df["pulled_at"])]
     df["Game"] = matchup(df)
     df["Kickoff"] = df["commence_time"].map(lambda t: t.tz_convert(TZ).strftime("%a %m/%d %I:%M %p"))
     df["Side"] = df["outcome"]
@@ -193,7 +205,8 @@ def odds_board(latest: pd.DataFrame, market: str, books: list[str], fair_df: pd.
     best.columns = table.columns
     styler = table.style.apply(lambda _: best.map(lambda v: BEST_BG if v else ""), axis=None)
     st.dataframe(styler, use_container_width=True, height=min(900, 38 + 35 * len(table)))
-    st.caption("Highlighted = best number, then best price, among the books you selected. "
+    st.caption("Each cell shows the line and the time it was pulled from that book. "
+               "Highlighted = best number, then best price, among the books you selected. "
                "Fair = Pinnacle no-vig price at that number (or median of all books if Pinnacle doesn't offer it).")
 
 
@@ -214,6 +227,8 @@ def ev_panel(res):
         "EV per $100": ev["ev_per_100"],
         "Kelly %": ev["kelly_pct"],
         "Check": ev["suspicious"].map(lambda s: "Suspicious: verify" if s else ""),
+        "Pulled": ev["pulled_at"].map(clock),
+        "Book updated": ev["book_last_update"].map(clock),
     })
     st.dataframe(out, use_container_width=True, hide_index=True,
                  column_config={"Edge %": st.column_config.NumberColumn(format="%.2f%%"),
@@ -237,6 +252,7 @@ def arb_panel(res):
                 "Bet": describe_bet(r.market, lg["outcome"], lg["point"]),
                 "Price": format_american(lg["price"]),
                 "Stake": lg["stake"], "Returns if it wins": lg["payout"],
+                "Pulled": clock(lg.get("pulled_at")), "Book updated": clock(lg.get("book_last_update")),
             } for lg in r.legs])
             st.dataframe(legs, hide_index=True, use_container_width=True,
                          column_config={"Stake": st.column_config.NumberColumn(format="$%.2f"),
@@ -348,9 +364,9 @@ def moves_and_outliers(res):
 # ---------- tabs ----------
 
 sports = enabled_sports(CFG)
-tabs = st.tabs([sport_label(CFG, s) for s in sports])
+tabs = st.tabs([sport_label(CFG, s) for s in sports] + ["Settings"])
 now = datetime.now(timezone.utc)
-for sport, tab in zip(sports, tabs):
+for sport, tab in zip(sports, tabs[:len(sports)]):
     with tab:
         latest, history, games = latest_by_sport[sport], history_by_sport[sport], games_by_sport[sport]
         conferences = None
@@ -387,3 +403,43 @@ for sport, tab in zip(sports, tabs):
             movement_panel(flt, hist, selected_books, res.movement, key=sport)
         with out_tab:
             moves_and_outliers(res)
+
+
+# ---------- settings ----------
+
+with tabs[-1]:
+    st.subheader("How often odds update")
+    eng = engine_for(db_url)
+    current = effective_interval(CFG, eng)
+    options = interval_options(CFG)
+    choice = st.radio("Fetch new odds every", options, index=options.index(current) if current in options else 0,
+                      format_func=lambda m: f"{m} minutes", horizontal=True, key="interval_choice")
+    run_cost = 0
+    if not runs.empty:
+        ok_runs = runs[(runs["credits"] > 0) & (runs["trigger"].isin(["scheduled", "startup", "manual"]))]
+        run_cost = int(ok_runs["credits"].iloc[0]) if not ok_runs.empty else int(runs["credits"].max())
+    if not run_cost:
+        run_cost = 9 * len(enabled_sports(CFG))  # 3 markets x (us + us2 + Pinnacle) per sport
+    remaining = quota["remaining"] if quota else None
+    costs = pd.DataFrame(interval_costs(run_cost, remaining, datetime.now(timezone.utc),
+                                        int(CFG["quota"]["reset_day_of_month"]), options))
+    pick = costs[costs["minutes"] == choice].iloc[0]
+    if st.button("Save", type="primary", disabled=(choice == current)):
+        save_interval(CFG, eng, choice)
+        st.success(f"Saved: odds now update every {choice} minutes. A running scheduler switches within a minute.")
+        current = choice
+    st.write(f"Currently updating every **{current} minutes**. Each update costs about **{run_cost} API credits**.")
+    if pick["fits_quota"] is False:
+        st.warning(f"Every {choice} minutes needs about {pick['credits_until_reset']:,} credits before your quota "
+                   f"resets, but only {remaining:,} remain. The scheduler will log quota warnings and could run out.")
+    st.dataframe(pd.DataFrame({
+        "Interval": costs["minutes"].map(lambda m: f"{m} min"),
+        "Updates per day": costs["runs_per_day"],
+        "Credits per day": costs["credits_per_day"],
+        "Credits per 30 days": costs["credits_per_30_days"],
+        "Credits until reset": costs["credits_until_reset"],
+        "Fits remaining quota": costs["fits_quota"].map(lambda v: "n/a" if v is None else ("yes" if v else "no")),
+    }), hide_index=True, use_container_width=True)
+    st.caption("Updates run on the clock (every 5 minutes = :00, :05, :10...; 45 minutes runs every 45 minutes "
+               "from when it's set). Games starting within 3 hours also get extra polls when the interval "
+               "is longer than 20 minutes and the quota allows.")

@@ -4,6 +4,7 @@
   python main.py --once          # one fetch + analysis, then exit
   python main.py --demo --once   # same, using saved sample JSON (no API credits)
   python main.py --demo          # scheduler against sample data
+  python main.py --set-interval 15   # change how often odds update (5/10/15/30/45/60 min)
 """
 from __future__ import annotations
 
@@ -32,6 +33,9 @@ def parse_args(argv=None):
     p.add_argument("--sport", action="append", choices=sorted(SPORT_ALIASES),
                    help="limit to a sport (repeatable): nfl, ncaaf")
     p.add_argument("--quiet", action="store_true", help="don't print the console report with --once")
+    p.add_argument("--set-interval", type=int, metavar="MINUTES",
+                   help="change how often odds update (5, 10, 15, 30, 45 or 60) and exit; "
+                        "a running scheduler switches within a minute")
     return p.parse_args(argv)
 
 
@@ -99,6 +103,15 @@ def main(argv=None) -> int:
             cfg["sports"][k]["enabled"] = k in wanted
 
     db_url = cfg["database"]["demo_url" if args.demo else "url"]
+    if args.set_interval is not None:
+        from scheduler.settings import save_interval
+        try:
+            minutes = save_interval(cfg, get_engine(db_url), args.set_interval)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        print(f"Odds will now update every {minutes} minutes. A running scheduler switches within a minute.")
+        return 0
     try:
         provider = get_provider(cfg, demo=args.demo)
     except ProviderError as exc:

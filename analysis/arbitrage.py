@@ -18,7 +18,8 @@ COLUMNS = ["game_id", "sport", "home_team", "away_team", "commence_time", "marke
 def _leg(r, stake: float, payout: float) -> dict:
     return {"book": r["book"], "book_title": r["book_title"], "outcome": r["outcome"],
             "point": None if pd.isna(r["point"]) else float(r["point"]), "price": int(r["price"]),
-            "stake": round(stake, 2), "payout": round(payout, 2)}
+            "stake": round(stake, 2), "payout": round(payout, 2),
+            "pulled_at": r.get("pulled_at"), "book_last_update": r.get("book_last_update")}
 
 
 def _covers(market: str, a, b, home: str) -> bool:

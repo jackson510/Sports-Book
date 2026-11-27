@@ -32,6 +32,9 @@ database:
 
 schedule:
   interval_minutes: 60         # main fetch-and-analyze job; 60 = every hour on the hour
+  # Choices offered in the dashboard's Settings tab. A choice saved there overrides
+  # interval_minutes and the running scheduler picks it up within a minute.
+  interval_options: [5, 10, 15, 30, 45, 60]
   run_on_start: true
   near_kickoff:
     enabled: true

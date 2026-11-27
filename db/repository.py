@@ -11,7 +11,7 @@ from sqlalchemy.engine import Engine
 
 from analysis.conferences import conference_for
 from db.database import from_naive_utc, session_scope, to_naive_utc
-from db.models import ApiUsage, Game, OddsSnapshot, Opportunity, RunLog
+from db.models import ApiUsage, AppSetting, Game, OddsSnapshot, Opportunity, RunLog
 from providers.base import FetchResult
 
 ODDS_COLUMNS = ["pulled_at", "game_id", "sport", "home_team", "away_team", "commence_time", "book",
@@ -206,6 +206,22 @@ def upsert_opportunities(engine: Engine, opps: list[dict], now: datetime) -> lis
                 row.best_value = max(row.best_value, o["value"])
                 row.details = json.dumps(o["details"], default=str)
     return new
+
+
+def get_setting(engine: Engine, key: str) -> str | None:
+    with session_scope(engine) as s:
+        row = s.get(AppSetting, key)
+        return row.value if row else None
+
+
+def set_setting(engine: Engine, key: str, value: str) -> None:
+    now = to_naive_utc(datetime.now(timezone.utc))
+    with session_scope(engine) as s:
+        row = s.get(AppSetting, key)
+        if row is None:
+            s.add(AppSetting(key=key, value=value, updated_at=now))
+        else:
+            row.value, row.updated_at = value, now
 
 
 def mark_alerted(engine: Engine, keys: list[str], when: datetime) -> None:

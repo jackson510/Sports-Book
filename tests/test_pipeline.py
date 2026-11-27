@@ -153,7 +153,7 @@ def test_main_trigger_alignment():
 
 def test_build_scheduler_jobs(cfg, engine):
     sched = build_scheduler(cfg, engine, DemoProvider())
-    assert {j.id for j in sched.get_jobs()} == {"fetch_and_analyze", "near_kickoff"}
+    assert {j.id for j in sched.get_jobs()} == {"fetch_and_analyze", "near_kickoff", "watch_settings"}
 
 
 def test_sports_near_kickoff(cfg, engine):
@@ -203,3 +203,60 @@ def test_alerts_off_by_default(monkeypatch):
     c["alerts"]["enabled"] = True
     c["alerts"]["discord"]["enabled"] = True
     assert [n.name for n in notifier_mod.build_notifiers(c)] == ["discord"]
+
+
+# ---------- update interval setting ----------
+
+from scheduler.quota import interval_costs  # noqa: E402
+from scheduler.runner import apply_interval_setting  # noqa: E402
+from scheduler.settings import effective_interval, interval_options, save_interval  # noqa: E402
+
+
+def test_interval_setting_defaults_saves_and_validates(cfg, engine):
+    assert interval_options(cfg) == [5, 10, 15, 30, 45, 60]
+    assert effective_interval(cfg, engine) == 60
+    save_interval(cfg, engine, 15)
+    assert effective_interval(cfg, engine) == 15
+    with pytest.raises(ValueError):
+        save_interval(cfg, engine, 7)
+    repo.set_setting(engine, "interval_minutes", "999")   # stale / invalid value falls back to config
+    assert effective_interval(cfg, engine) == 60
+
+
+def test_running_scheduler_picks_up_new_interval(cfg, engine):
+    sched = build_scheduler(cfg, engine, DemoProvider())
+    assert "watch_settings" in {j.id for j in sched.get_jobs()}
+    assert apply_interval_setting(cfg, engine, sched) is False          # nothing changed
+    save_interval(cfg, engine, 5)
+    assert apply_interval_setting(cfg, engine, sched) is True
+    assert cfg["schedule"]["interval_minutes"] == 5
+    trig = sched.get_job("fetch_and_analyze").trigger
+    nxt = trig.get_next_fire_time(None, datetime(2026, 11, 27, 10, 17, tzinfo=timezone.utc))
+    assert (nxt.hour, nxt.minute) == (10, 20)
+    save_interval(cfg, engine, 45)
+    apply_interval_setting(cfg, engine, sched)
+    assert isinstance(sched.get_job("fetch_and_analyze").trigger, IntervalTrigger)
+
+
+def test_scheduler_starts_with_saved_interval(cfg, engine):
+    save_interval(cfg, engine, 10)
+    build_scheduler(cfg, engine, DemoProvider())
+    assert cfg["schedule"]["interval_minutes"] == 10
+
+
+def test_interval_costs():
+    now = datetime(2026, 11, 21, tzinfo=timezone.utc)   # 10 days to reset
+    rows = {r["minutes"]: r for r in interval_costs(18, 5000, now, 1, [5, 60])}
+    assert rows[60]["credits_per_day"] == 432 and rows[60]["credits_until_reset"] == 4320
+    assert rows[60]["fits_quota"] is True
+    assert rows[5]["credits_per_day"] == 5184 and rows[5]["fits_quota"] is False
+
+
+def test_timestamps_on_every_bet(cfg, engine):
+    prov = DemoProvider()
+    res = pipeline.run_cycle(cfg, engine, prov)
+    nfl = res.analyses["americanfootball_nfl"]
+    assert nfl.ev["pulled_at"].notna().all() and nfl.ev["book_last_update"].notna().all()
+    for legs in nfl.arbs["legs"]:
+        assert all(lg["pulled_at"] is not None and lg["book_last_update"] is not None for lg in legs)
+    assert nfl.outliers["pulled_at"].notna().all()

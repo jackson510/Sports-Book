@@ -56,7 +56,7 @@ python main.py                        # scheduler: runs now, then every hour on 
 streamlit run dashboard/app.py        # http://localhost:8501
 ```
 
-Limit a run to one sport with `--sport nfl` or `--sport ncaaf`. Use `--config other.yaml` to load a different config file.
+Limit a run to one sport with `--sport nfl` or `--sport ncaaf`. Change the update interval with `--set-interval 15` (see below). Use `--config other.yaml` to load a different config file.
 
 ## API credits (read this)
 
@@ -87,6 +87,21 @@ python scripts/export_dashboard_data.py --out exports/
 ```
 
 Then replace each file under the same name in the web dashboard's Sources panel. Add `--demo` to export the sample data instead.
+
+## Changing how often odds update
+
+You can pick 5, 10, 15, 30, 45 or 60 minutes. There are two ways to change it:
+
+- In the local dashboard, open the **Settings** tab, choose an interval and press **Save**. The tab also shows how many API credits each choice uses per day and until your quota resets.
+- From the command line:
+
+```bash
+python main.py --set-interval 15
+```
+
+The choice is saved in the database, and a running scheduler switches within a minute with no restart. Intervals that divide the hour run on the clock (every 5 minutes means :00, :05, :10 and so on). An interval of 45 minutes runs every 45 minutes from when it was set. `schedule.interval_minutes` in `config.yaml` is only the default until you choose one.
+
+Every line in the dashboards shows when it was pulled. The +EV, arbitrage and outlier tables also show when the book itself last updated the line.
 
 ## Configuration (`config.yaml`)
 
