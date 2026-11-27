@@ -53,6 +53,9 @@ analysis:
   min_edge_pct: 2.0            # +EV threshold
   max_edge_pct: 25.0           # edges above this are flagged as "suspicious" (probably bad data)
   bankroll: 1000               # default total stake for arbitrage splits
+  arbitrage:
+    all_combinations: true     # list every book/number pair that forms an arb, not just the best per market
+    near_miss_pct: 1.0         # dashboards can also show near-misses whose guaranteed loss is under this %
   outliers:
     spread_points: 1.0         # flag a book this far off the consensus spread
     total_points: 1.0

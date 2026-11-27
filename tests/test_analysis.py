@@ -246,3 +246,24 @@ def test_conference_lookup():
     assert conference_for("Texas A&M Aggies") == "SEC"
     assert conference_for("San José State Spartans") == "Mountain West"
     assert conference_for("Nowhere Tech Owls") is None
+
+
+def test_all_arbitrage_combinations_listed():
+    # two books long on the dog, two long on the favourite -> 4 distinct arb pairs
+    df = frame(ml("a", +115, -140), ml("b", +112, -140), ml("c", -125, +105), ml("d", -125, +104))
+    every = find_arbitrage(df, bankroll=100)
+    assert len(every) == 4
+    assert every["profit_pct"].is_monotonic_decreasing
+    pairs = {tuple(sorted(lg["book"] for lg in legs)) for legs in every["legs"]}
+    assert pairs == {("a", "c"), ("a", "d"), ("b", "c"), ("b", "d")}
+    best_only = find_arbitrage(df, bankroll=100, all_combinations=False)
+    assert len(best_only) == 1 and best_only.iloc[0]["profit_pct"] == every.iloc[0]["profit_pct"]
+
+
+def test_near_miss_arbitrage_threshold():
+    # +100 / -102 -> combined 100.5%: not an arb, but a near-miss within 1%
+    df = frame(ml("a", +100, -130), ml("b", -125, -102))
+    assert find_arbitrage(df).empty
+    near = find_arbitrage(df, min_profit_pct=-1.0)
+    assert len(near) == 1 and not near.iloc[0]["is_arb"] and -1 < near.iloc[0]["profit_pct"] < 0
+    assert find_arbitrage(df, min_profit_pct=-0.2).empty

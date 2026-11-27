@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pandas as pd  # noqa: E402
 
+from analysis.arbitrage import find_arbitrage  # noqa: E402
 from analysis.best_lines import point_score  # noqa: E402
 from analysis.conferences import conference_for  # noqa: E402
 from analysis.fair import with_fair  # noqa: E402
@@ -93,13 +94,18 @@ def main() -> int:
                 "kelly_pct": f"{r.kelly_pct:.2f}", "suspicious": "yes" if r.suspicious else "no",
             })
 
-        for a in res.arbs.itertuples(index=False):
-            arb_id = f"{label}-{a.game_id[:8]}-{a.market}"
+        near = float(cfg["analysis"].get("arbitrage", {}).get("near_miss_pct", 1.0))
+        bet_df = res.latest[res.latest["book"].isin(bettable)]
+        arbs = find_arbitrage(bet_df, bankroll=cfg["analysis"]["bankroll"], min_profit_pct=-near,
+                              all_combinations=bool(cfg["analysis"].get("arbitrage", {}).get("all_combinations", True)))
+        for n, a in enumerate(arbs.itertuples(index=False), start=1):
+            arb_id = f"{label}-{n}"
             for i, lg in enumerate(a.legs):
                 leg_rows.append({
                     "arb_id": arb_id, "sport": label, "game_id": a.game_id, "kickoff": iso(a.commence_time),
                     "game": f"{a.away_team} @ {a.home_team}", "market": a.market,
-                    "profit_pct": f"{a.profit_pct:.2f}", "is_middle": "yes" if a.is_middle else "no",
+                    "profit_pct": f"{a.profit_pct:.2f}", "is_arb": "yes" if a.is_arb else "no",
+                    "is_middle": "yes" if a.is_middle else "no",
                     "leg": i + 1, "book": lg["book"], "book_title": lg["book_title"],
                     "bet": describe_bet(a.market, lg["outcome"], lg["point"]),
                     "price": format_american(lg["price"]), "decimal": round(american_to_decimal(lg["price"]), 6),

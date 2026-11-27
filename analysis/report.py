@@ -60,7 +60,8 @@ def run_analysis(latest: pd.DataFrame, cfg: dict, now: datetime, history: pd.Dat
         fair=fair,
         best=best_lines(bettable),
         ev=find_ev(bettable, fair, min_edge_pct=min_edge, max_edge_pct=a.get("max_edge_pct", 25.0)),
-        arbs=find_arbitrage(bettable, bankroll=bank),
+        arbs=find_arbitrage(bettable, bankroll=bank,
+                            all_combinations=bool(a.get("arbitrage", {}).get("all_combinations", True))),
         outliers=find_outliers(bettable, a["outliers"], min_books=int(a["consensus_min_books"])),
         movement=movement,
     )
