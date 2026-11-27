@@ -31,7 +31,7 @@ DEFAULTS: dict[str, Any] = {
     "database": {"url": "sqlite:///data/odds.db", "demo_url": "sqlite:///data/demo.db"},
     "schedule": {
         "interval_minutes": 60,
-        "interval_options": [5, 10, 15, 30, 45, 60],
+        "interval_options": [5, 10, 15, 30, 45, 60, 120, 300],
         "run_on_start": True,
         "near_kickoff": {
             "enabled": True,

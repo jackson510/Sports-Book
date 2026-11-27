@@ -90,7 +90,7 @@ Then replace each file under the same name in the web dashboard's Sources panel.
 
 ## Changing how often odds update
 
-You can pick 5, 10, 15, 30, 45 or 60 minutes. There are two ways to change it:
+You can pick 5, 10, 15, 30, 45 or 60 minutes, or every 2 or 5 hours. There are two ways to change it:
 
 - In the local dashboard, open the **Settings** tab, choose an interval and press **Save**. The tab also shows how many API credits each choice uses per day and until your quota resets.
 - From the command line:
@@ -99,7 +99,9 @@ You can pick 5, 10, 15, 30, 45 or 60 minutes. There are two ways to change it:
 python main.py --set-interval 15
 ```
 
-The choice is saved in the database, and a running scheduler switches within a minute with no restart. Intervals that divide the hour run on the clock (every 5 minutes means :00, :05, :10 and so on). An interval of 45 minutes runs every 45 minutes from when it was set. `schedule.interval_minutes` in `config.yaml` is only the default until you choose one.
+Give the interval in minutes, so use `120` for 2 hours and `300` for 5 hours.
+
+The choice is saved in the database, and a running scheduler switches within a minute with no restart. Intervals that divide the hour run on the clock (every 5 minutes means :00, :05, :10 and so on). Every 2 hours runs on even hours. Intervals of 45 minutes and 5 hours run at that spacing from when they were set. `schedule.interval_minutes` in `config.yaml` is only the default until you choose one.
 
 Every line in the dashboards shows when it was pulled. The +EV, arbitrage and outlier tables also show when the book itself last updated the line.
 

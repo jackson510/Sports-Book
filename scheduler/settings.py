@@ -7,7 +7,16 @@ INTERVAL_KEY = "interval_minutes"
 
 
 def interval_options(cfg: dict) -> list[int]:
-    return sorted({int(x) for x in cfg["schedule"].get("interval_options") or [5, 10, 15, 30, 45, 60]})
+    return sorted({int(x) for x in cfg["schedule"].get("interval_options") or [5, 10, 15, 30, 45, 60, 120, 300]})
+
+
+def interval_label(minutes: int) -> str:
+    """5 -> '5 minutes', 120 -> '2 hours', 300 -> '5 hours'."""
+    minutes = int(minutes)
+    if minutes >= 60 and minutes % 60 == 0:
+        hours = minutes // 60
+        return f"{hours} hour" + ("s" if hours != 1 else "")
+    return f"{minutes} minutes"
 
 
 def effective_interval(cfg: dict, engine) -> int:

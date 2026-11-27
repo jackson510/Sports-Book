@@ -213,7 +213,7 @@ from scheduler.settings import effective_interval, interval_options, save_interv
 
 
 def test_interval_setting_defaults_saves_and_validates(cfg, engine):
-    assert interval_options(cfg) == [5, 10, 15, 30, 45, 60]
+    assert interval_options(cfg) == [5, 10, 15, 30, 45, 60, 120, 300]
     assert effective_interval(cfg, engine) == 60
     save_interval(cfg, engine, 15)
     assert effective_interval(cfg, engine) == 15
@@ -260,3 +260,18 @@ def test_timestamps_on_every_bet(cfg, engine):
     for legs in nfl.arbs["legs"]:
         assert all(lg["pulled_at"] is not None and lg["book_last_update"] is not None for lg in legs)
     assert nfl.outliers["pulled_at"].notna().all()
+
+
+def test_two_and_five_hour_intervals(cfg, engine):
+    from scheduler.settings import interval_label
+    assert interval_options(cfg) == [5, 10, 15, 30, 45, 60, 120, 300]
+    assert interval_label(120) == "2 hours" and interval_label(300) == "5 hours" and interval_label(15) == "15 minutes"
+    t = datetime(2026, 11, 27, 9, 17, tzinfo=timezone.utc)
+    nxt = main_trigger(120).get_next_fire_time(None, t)
+    assert (nxt.hour, nxt.minute) == (10, 0)                       # even hours, on the hour
+    assert isinstance(main_trigger(300), IntervalTrigger)
+    sched = build_scheduler(cfg, engine, DemoProvider())
+    save_interval(cfg, engine, 300)
+    assert apply_interval_setting(cfg, engine, sched) and cfg["schedule"]["interval_minutes"] == 300
+    rows = {r["minutes"]: r for r in interval_costs(18, 5000, datetime(2026, 11, 21, tzinfo=timezone.utc), 1, [120, 300])}
+    assert rows[120]["credits_per_day"] == 216 and rows[300]["credits_per_day"] == 86

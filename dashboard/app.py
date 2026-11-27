@@ -24,7 +24,7 @@ from core.config import enabled_sports, load_config, resolve_db_url, sport_label
 from db import repository as repo  # noqa: E402
 from db.database import get_engine  # noqa: E402
 from scheduler.quota import interval_costs  # noqa: E402
-from scheduler.settings import effective_interval, interval_options, save_interval  # noqa: E402
+from scheduler.settings import effective_interval, interval_label, interval_options, save_interval  # noqa: E402
 
 st.set_page_config(page_title="Sports-Book: NFL & NCAAF line shopping", layout="wide")
 
@@ -413,7 +413,7 @@ with tabs[-1]:
     current = effective_interval(CFG, eng)
     options = interval_options(CFG)
     choice = st.radio("Fetch new odds every", options, index=options.index(current) if current in options else 0,
-                      format_func=lambda m: f"{m} minutes", horizontal=True, key="interval_choice")
+                      format_func=interval_label, horizontal=True, key="interval_choice")
     run_cost = 0
     if not runs.empty:
         ok_runs = runs[(runs["credits"] > 0) & (runs["trigger"].isin(["scheduled", "startup", "manual"]))]
@@ -426,20 +426,20 @@ with tabs[-1]:
     pick = costs[costs["minutes"] == choice].iloc[0]
     if st.button("Save", type="primary", disabled=(choice == current)):
         save_interval(CFG, eng, choice)
-        st.success(f"Saved: odds now update every {choice} minutes. A running scheduler switches within a minute.")
+        st.success(f"Saved: odds now update every {interval_label(choice)}. A running scheduler switches within a minute.")
         current = choice
-    st.write(f"Currently updating every **{current} minutes**. Each update costs about **{run_cost} API credits**.")
+    st.write(f"Currently updating every **{interval_label(current)}**. Each update costs about **{run_cost} API credits**.")
     if pick["fits_quota"] is False:
-        st.warning(f"Every {choice} minutes needs about {pick['credits_until_reset']:,} credits before your quota "
+        st.warning(f"Every {interval_label(choice)} needs about {pick['credits_until_reset']:,} credits before your quota "
                    f"resets, but only {remaining:,} remain. The scheduler will log quota warnings and could run out.")
     st.dataframe(pd.DataFrame({
-        "Interval": costs["minutes"].map(lambda m: f"{m} min"),
+        "Interval": costs["minutes"].map(interval_label),
         "Updates per day": costs["runs_per_day"],
         "Credits per day": costs["credits_per_day"],
         "Credits per 30 days": costs["credits_per_30_days"],
         "Credits until reset": costs["credits_until_reset"],
         "Fits remaining quota": costs["fits_quota"].map(lambda v: "n/a" if v is None else ("yes" if v else "no")),
     }), hide_index=True, use_container_width=True)
-    st.caption("Updates run on the clock (every 5 minutes = :00, :05, :10...; 45 minutes runs every 45 minutes "
-               "from when it's set). Games starting within 3 hours also get extra polls when the interval "
+    st.caption("Updates run on the clock (every 5 minutes = :00, :05, :10...; every 2 hours = even hours; 45 minutes and "
+               "5 hours run at that spacing from when they're set). Games starting within 3 hours also get extra polls when the interval "
                "is longer than 20 minutes and the quota allows.")
