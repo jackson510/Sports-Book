@@ -49,6 +49,7 @@ DEFAULTS: dict[str, Any] = {
         "consensus_min_books": 3,
         "min_edge_pct": 2.0,
         "max_edge_pct": 25.0,
+        "max_underdog_price": 1500,
         "bankroll": 1000,
         "arbitrage": {"all_combinations": True, "near_miss_pct": 1.0},
         "timing": {"momentum_pct": 0.5, "points_to_pct": 3.0, "urgent_hours": 6, "cashout_hours": 1,

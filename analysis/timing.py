@@ -111,6 +111,9 @@ def entry_signals(latest: pd.DataFrame, fair: pd.DataFrame, movement: pd.DataFra
     d = d[d["fair_prob"].notna()]
     sharp = cfg["analysis"].get("sharp_book")
     d = d[d["book"] != sharp]
+    cap = cfg["analysis"].get("max_underdog_price")
+    if cap is not None:
+        d = d[d["price"] <= cap]  # big underdogs aren't scored (fair odds overstate long shots)
     if books is not None:
         d = d[d["book"].isin(books)]
     if d.empty:

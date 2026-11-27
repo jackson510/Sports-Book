@@ -136,6 +136,7 @@ Every line in the dashboards shows when it was pulled. The +EV, arbitrage and ou
 Main settings:
 
 - `schedule.interval_minutes` and `schedule.near_kickoff.*`
+- `analysis.max_underdog_price` (default `1500`): prices longer than +1500 never count as +EV or get a buy signal, because no-vig fair odds overstate long shots.
 - `analysis.min_edge_pct`, `analysis.bankroll`, `analysis.sharp_book`, `analysis.non_bettable_books`. Pinnacle is used for fair odds but hidden from bet suggestions.
 - `analysis.devig_method`: `multiplicative`, `additive` or `power`
 - `analysis.outliers.*` and `analysis.movement.*`, including key numbers per sport

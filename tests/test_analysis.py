@@ -267,3 +267,22 @@ def test_near_miss_arbitrage_threshold():
     near = find_arbitrage(df, min_profit_pct=-1.0)
     assert len(near) == 1 and not near.iloc[0]["is_arb"] and -1 < near.iloc[0]["profit_pct"] < 0
     assert find_arbitrage(df, min_profit_pct=-0.2).empty
+
+
+def test_ev_ignores_prices_longer_than_cap():
+    # fair ~ +1100 on the dog; books at +1400 / +1500 / +1600 all look +EV without a cap
+    df = frame(ml("pinnacle", -1800, +1100), ml("a", -2000, +1400), ml("b", -2000, +1500), ml("c", -2000, +1600))
+    fair = fair_probabilities(df, "pinnacle", 3)
+    no_cap = find_ev(df, fair, min_edge_pct=2.0)
+    assert set(no_cap["price"]) >= {1400, 1500, 1600}
+    capped = find_ev(df, fair, min_edge_pct=2.0, max_price=1500)
+    assert set(capped["price"]) == {1400, 1500}           # +1500 itself is allowed, +1600 is not
+
+
+def test_run_analysis_applies_underdog_cap():
+    import copy
+    cfg = copy.deepcopy(DEFAULTS)
+    df = frame(ml("pinnacle", -1800, +1100), ml("a", -2000, +1600), ml("b", -2000, +1200), ml("c", -2000, +1300))
+    res = run_analysis(df, cfg, NOW, books=["a", "b", "c"])
+    assert not res.ev.empty and res.ev["price"].max() <= 1500
+    assert (res.signals[res.signals["price"] > 1500]).empty

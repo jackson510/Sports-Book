@@ -11,7 +11,7 @@ COLUMNS = ["game_id", "sport", "home_team", "away_team", "commence_time", "book"
 
 
 def find_ev(df: pd.DataFrame, fair: pd.DataFrame, min_edge_pct: float = 2.0, max_edge_pct: float = 25.0,
-            exclude_books: list[str] | None = None) -> pd.DataFrame:
+            exclude_books: list[str] | None = None, max_price: int | None = None) -> pd.DataFrame:
     """Return rows where edge = fair_prob * decimal - 1 >= min_edge, sorted by edge.
 
     EV per $100 equals edge * 100. Rows whose own book is the fair baseline are skipped.
@@ -20,6 +20,8 @@ def find_ev(df: pd.DataFrame, fair: pd.DataFrame, min_edge_pct: float = 2.0, max
         return pd.DataFrame(columns=COLUMNS)
     d = with_fair(df, fair)
     d = d[d["fair_prob"].notna()]
+    if max_price is not None:
+        d = d[d["price"] <= max_price]  # big underdogs: no-vig fair odds overstate long shots
     if exclude_books:
         d = d[~d["book"].isin(exclude_books)]
     d = d[d["book"] != d["fair_source"]]

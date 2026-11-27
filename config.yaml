@@ -60,6 +60,7 @@ analysis:
   consensus_min_books: 3       # min books at the same line for a consensus fair price
   min_edge_pct: 2.0            # +EV threshold
   max_edge_pct: 25.0           # edges above this are flagged as "suspicious" (probably bad data)
+  max_underdog_price: 1500     # ignore +EV / buy signals on prices longer than this (+1500); fair odds overstate long shots
   bankroll: 1000               # default total stake for arbitrage splits
   arbitrage:
     all_combinations: true     # list every book/number pair that forms an arb, not just the best per market
