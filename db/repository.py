@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Iterable
 
 import pandas as pd
@@ -70,21 +70,34 @@ def _odds_frame(rows) -> pd.DataFrame:
 
 def latest_odds(engine: Engine, sport: str | None = None, now: datetime | None = None,
                 upcoming_only: bool = True) -> pd.DataFrame:
-    """Latest snapshot per game (rows from the most recent pull that included that game)."""
+    """Latest snapshot per game (rows from the most recent pull that included that game).
+
+    With upcoming_only, a game is dropped when its *latest* snapshot says it has kicked off, or when the
+    sport's most recent successful pull no longer returned it (the feed drops games once they start,
+    including ones whose kickoff moved earlier, so their last stored kickoff time can be stale).
+    """
     now = to_naive_utc(now or datetime.now(timezone.utc))
     cols = [getattr(OddsSnapshot, c) for c in ODDS_COLUMNS]
+    # newest pull per game first; the kickoff check happens on that newest snapshot, never before
     latest = select(OddsSnapshot.game_id, func.max(OddsSnapshot.pulled_at).label("mx")).group_by(OddsSnapshot.game_id)
     if sport:
         latest = latest.where(OddsSnapshot.sport == sport)
-    if upcoming_only:
-        latest = latest.where(OddsSnapshot.commence_time > now)
     latest = latest.subquery()
     q = select(*cols).join(latest, (OddsSnapshot.game_id == latest.c.game_id) & (OddsSnapshot.pulled_at == latest.c.mx))
+    if upcoming_only:
+        # skip games whose newest snapshot is long past kickoff, without filtering older snapshots first
+        q = q.where(OddsSnapshot.commence_time > now - timedelta(days=1))
     with engine.connect() as conn:
         rows = conn.execute(q).all()
+        last_pulls = dict(conn.execute(select(ApiUsage.sport, func.max(ApiUsage.pulled_at)).group_by(ApiUsage.sport)).all())
     df = _odds_frame(rows)
     if upcoming_only and not df.empty:
         df = df[df["commence_time"] > pd.Timestamp(now, tz="UTC")]
+        # a game the sport's latest successful pull didn't return has started (or been pulled from the board)
+        if not df.empty:
+            last = pd.to_datetime(df["sport"].map(lambda s: last_pulls.get(s)).astype(object), utc=True)
+            stale = last.notna() & (df["pulled_at"] < last - pd.Timedelta(seconds=1))
+            df = df[~stale]
     return df.reset_index(drop=True)
 
 
