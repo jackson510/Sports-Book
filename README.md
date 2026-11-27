@@ -78,6 +78,16 @@ To use fewer credits:
 
 The near-kickoff poller (every 20 minutes within 3 hours of a kickoff) runs only when the remaining credits still cover the regular schedule plus `min_quota_reserve`. It finds kickoff times in the local DB, which costs no credits.
 
+## Hosted web dashboard
+
+A shareable web version of the dashboard reads CSV exports from the database. To refresh it with your own data, run:
+
+```bash
+python scripts/export_dashboard_data.py --out exports/
+```
+
+Then replace each file under the same name in the web dashboard's Sources panel. Add `--demo` to export the sample data instead.
+
 ## Configuration (`config.yaml`)
 
 Main settings:

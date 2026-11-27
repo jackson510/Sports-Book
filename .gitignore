@@ -7,3 +7,4 @@ venv/
 data/*.db
 data/*.db-*
 logs/
+exports/

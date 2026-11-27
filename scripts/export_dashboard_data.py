@@ -1,0 +1,164 @@
+"""Export the latest analysis as CSV files for the hosted web dashboard.
+
+    python scripts/export_dashboard_data.py --out exports/          # live DB (data/odds.db)
+    python scripts/export_dashboard_data.py --demo --out exports/   # demo DB
+
+Writes odds.csv, ev.csv, arb_legs.csv, history.csv, moves.csv, outliers.csv and status.csv.
+Replace the matching files in the web dashboard's Sources panel to update it.
+Values are pre-formatted exactly as the page shows them.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import pandas as pd  # noqa: E402
+
+from analysis.best_lines import point_score  # noqa: E402
+from analysis.conferences import conference_for  # noqa: E402
+from analysis.fair import with_fair  # noqa: E402
+from analysis.movement import add_consensus  # noqa: E402
+from analysis.odds_math import american_to_decimal, format_american, format_point  # noqa: E402
+from analysis.report import describe_bet, run_analysis  # noqa: E402
+from core.config import enabled_sports, load_config, sport_label  # noqa: E402
+from db import repository as repo  # noqa: E402
+from db.database import get_engine  # noqa: E402
+from scheduler.pipeline import bettable_books  # noqa: E402
+
+
+def iso(ts) -> str:
+    return pd.Timestamp(ts).tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def cell(market: str, price, point) -> str:
+    if market == "h2h":
+        return format_american(price)
+    return f"{format_point(point, signed=(market == 'spreads'))} ({format_american(price)})"
+
+
+def line_txt(market: str, point) -> str:
+    if point is None or pd.isna(point):
+        return ""
+    return format_point(point, signed=(market == "spreads"))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--demo", action="store_true")
+    ap.add_argument("--out", default="exports")
+    args = ap.parse_args()
+    cfg = load_config()
+    engine = get_engine(cfg["database"]["demo_url" if args.demo else "url"])
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc)
+
+    odds_rows, ev_rows, leg_rows, hist_rows, move_rows, out_rows = [], [], [], [], [], []
+    for sport in enabled_sports(cfg):
+        label = sport_label(cfg, sport)
+        latest = repo.latest_odds(engine, sport=sport, now=now)
+        if latest.empty:
+            continue
+        history = repo.odds_history(engine, game_ids=latest["game_id"].unique().tolist())
+        res = run_analysis(latest, cfg, now, history=history, books=bettable_books(cfg, latest))
+        fair = with_fair(res.latest, res.fair)
+        bettable = set(bettable_books(cfg, latest) or latest["book"].unique())
+
+        for r in fair.itertuples(index=False):
+            odds_rows.append({
+                "sport": label, "game_id": r.game_id, "kickoff": iso(r.commence_time),
+                "game": f"{r.away_team} @ {r.home_team}", "away": r.away_team, "home": r.home_team,
+                "away_conf": conference_for(r.away_team) or "" if sport.endswith("ncaaf") else "",
+                "home_conf": conference_for(r.home_team) or "" if sport.endswith("ncaaf") else "",
+                "market": r.market, "outcome": r.outcome, "book": r.book, "book_title": r.book_title,
+                "bettable": "yes" if r.book in bettable else "no",
+                "point": "" if pd.isna(r.point) else f"{r.point:g}", "price": int(r.price),
+                "cell": cell(r.market, r.price, r.point),
+                "score": round(point_score(r.market, r.outcome, 0.0 if pd.isna(r.point) else r.point), 2),
+                "decimal": round(american_to_decimal(r.price), 4),
+                "fair": "" if pd.isna(r.fair_american) else cell(r.market, r.fair_american, r.point),
+            })
+
+        for r in res.ev.itertuples(index=False):
+            ev_rows.append({
+                "sport": label, "game_id": r.game_id, "kickoff": iso(r.commence_time),
+                "game": f"{r.away_team} @ {r.home_team}", "bet": describe_bet(r.market, r.outcome, r.point),
+                "book": r.book, "book_title": r.book_title, "price": format_american(r.price),
+                "fair": format_american(r.fair_american), "fair_source": r.fair_source,
+                "edge_pct": f"{r.edge_pct:.2f}", "ev_per_100": f"{r.ev_per_100:.2f}",
+                "kelly_pct": f"{r.kelly_pct:.2f}", "suspicious": "yes" if r.suspicious else "no",
+            })
+
+        for a in res.arbs.itertuples(index=False):
+            arb_id = f"{label}-{a.game_id[:8]}-{a.market}"
+            for i, lg in enumerate(a.legs):
+                leg_rows.append({
+                    "arb_id": arb_id, "sport": label, "game_id": a.game_id, "kickoff": iso(a.commence_time),
+                    "game": f"{a.away_team} @ {a.home_team}", "market": a.market,
+                    "profit_pct": f"{a.profit_pct:.2f}", "is_middle": "yes" if a.is_middle else "no",
+                    "leg": i + 1, "book": lg["book"], "book_title": lg["book_title"],
+                    "bet": describe_bet(a.market, lg["outcome"], lg["point"]),
+                    "price": format_american(lg["price"]), "decimal": round(american_to_decimal(lg["price"]), 6),
+                })
+
+        h = add_consensus(history)
+        for r in h.itertuples(index=False):
+            hist_rows.append({
+                "sport": label, "game_id": r.game_id, "game": f"{r.away_team} @ {r.home_team}",
+                "kickoff": iso(r.commence_time), "market": r.market, "outcome": r.outcome, "book": r.book,
+                "book_title": r.book_title, "pulled_at": iso(r.pulled_at),
+                "point": "" if pd.isna(r.point) else f"{r.point:g}", "price": int(r.price),
+                "implied_pct": f"{100 / american_to_decimal(r.price):.2f}",
+            })
+
+        mv = res.movement
+        if not mv.empty:
+            big = mv[(mv["book"] == "consensus") & mv["is_big_move"]].drop_duplicates(["game_id", "market"])
+            for r in big.itertuples(index=False):
+                move_rows.append({
+                    "sport": label, "game_id": r.game_id, "game": f"{r.away_team} @ {r.home_team}",
+                    "market": r.market, "side": r.outcome,
+                    "open": cell(r.market, r.open_price, r.open_point),
+                    "now": cell(r.market, r.cur_price, r.cur_point), "flags": r.flags,
+                })
+
+        for r in res.outliers.itertuples(index=False):
+            out_rows.append({
+                "sport": label, "game_id": r.game_id, "game": f"{r.away_team} @ {r.home_team}",
+                "book": r.book, "book_title": r.book_title, "market": r.market,
+                "line": cell(r.market, r.price, r.point) if r.market in ("h2h", "spreads", "totals") else "",
+                "consensus": "" if r.consensus_point is None or pd.isna(r.consensus_point) else line_txt(
+                    r.market, r.consensus_point),
+                "reason": r.reason,
+            })
+
+    def write(name, rows, id_prefix):
+        df = pd.DataFrame(rows)
+        df.insert(0, "id", [f"{id_prefix}{i + 1}" for i in range(len(df))])
+        df.to_csv(out / name, index=False)
+        print(f"{name}: {len(df)} rows")
+
+    write("odds.csv", odds_rows, "o")
+    write("ev.csv", ev_rows, "e")
+    write("arb_legs.csv", leg_rows, "a")
+    write("history.csv", hist_rows, "h")
+    write("moves.csv", move_rows, "m")
+    write("outliers.csv", out_rows, "x")
+
+    q = repo.latest_quota(engine) or {}
+    last = repo.last_pull_time(engine)
+    pd.DataFrame([{
+        "last_updated": iso(last) if last else "",
+        "credits_remaining": q.get("remaining", ""), "credits_used": q.get("used", ""),
+        "mode": "sample" if args.demo else "live",
+    }]).to_csv(out / "status.csv", index=False)
+    print("status.csv: 1 row")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
