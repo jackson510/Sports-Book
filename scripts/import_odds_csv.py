@@ -28,7 +28,10 @@ SPORTS = {"nfl": "americanfootball_nfl", "cfb": "americanfootball_ncaaf", "ncaaf
 BOOK_TITLES = {"draftkings": "DraftKings", "fanduel": "FanDuel", "betmgm": "BetMGM", "williamhill_us": "Caesars",
                "espnbet": "ESPN BET", "betrivers": "BetRivers", "fanatics": "Fanatics", "pinnacle": "Pinnacle",
                "bovada": "Bovada", "underdog": "Underdog", "betonlineag": "BetOnline.ag", "mybookieag": "MyBookie.ag",
-               "lowvig": "LowVig.ag", "ballybet": "Bally Bet", "hardrockbet": "Hard Rock Bet", "fliff": "Fliff"}
+               "lowvig": "LowVig.ag", "ballybet": "Bally Bet", "hardrockbet": "Hard Rock Bet", "fliff": "Fliff",
+               "hardrockbet_fl": "Hard Rock Bet (FL)", "hardrockbet_oh": "Hard Rock Bet (OH)",
+               "betanysports": "BetAnySports", "betparx": "betPARX", "betus": "BetUS", "betwhale": "Betwhale",
+               "rebet": "ReBet", "betanything": "BetAnything", "thescorebet": "theScore Bet"}
 REQUIRED = {"game_id", "commence_time", "away_team", "home_team", "book", "market", "name", "price"}
 
 
