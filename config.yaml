@@ -64,6 +64,12 @@ analysis:
   arbitrage:
     all_combinations: true     # list every book/number pair that forms an arb, not just the best per market
     near_miss_pct: 1.0         # dashboards can also show near-misses whose guaranteed loss is under this %
+  timing:                      # "when to buy / when to cash out" signals
+    momentum_pct: 0.5          # a market move this big (implied-% points) counts as a trend
+    points_to_pct: 3.0         # one point of spread/total counted as this many implied-% points
+    urgent_hours: 6            # within this many hours of kickoff, buy value now instead of waiting
+    cashout_hours: 1           # within this many hours of kickoff, take a lockable profit
+    watch_edge_pct: -1.5       # sides within this of fair value with a falling price get WATCH
   outliers:
     spread_points: 1.0         # flag a book this far off the consensus spread
     total_points: 1.0

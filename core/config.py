@@ -51,6 +51,8 @@ DEFAULTS: dict[str, Any] = {
         "max_edge_pct": 25.0,
         "bankroll": 1000,
         "arbitrage": {"all_combinations": True, "near_miss_pct": 1.0},
+        "timing": {"momentum_pct": 0.5, "points_to_pct": 3.0, "urgent_hours": 6, "cashout_hours": 1,
+                   "watch_edge_pct": -1.5},
         "outliers": {"spread_points": 1.0, "total_points": 1.0, "moneyline_prob_pct": 4.0, "stale_minutes": 90},
         "movement": {
             "windows_hours": [1, 6, 24],

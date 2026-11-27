@@ -3,7 +3,7 @@
     python scripts/export_dashboard_data.py --out exports/          # live DB (data/odds.db)
     python scripts/export_dashboard_data.py --demo --out exports/   # demo DB
 
-Writes odds.csv, ev.csv, arb_legs.csv, history.csv, moves.csv, outliers.csv and status.csv.
+Writes odds.csv, ev.csv, arb_legs.csv, history.csv, moves.csv, outliers.csv, signals.csv and status.csv.
 Replace the matching files in the web dashboard's Sources panel to update it.
 Values are pre-formatted exactly as the page shows them.
 """
@@ -64,7 +64,7 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc)
 
-    odds_rows, ev_rows, leg_rows, hist_rows, move_rows, out_rows = [], [], [], [], [], []
+    odds_rows, ev_rows, leg_rows, hist_rows, move_rows, out_rows, sig_rows = [], [], [], [], [], [], []
     for sport in enabled_sports(cfg):
         label = sport_label(cfg, sport)
         latest = repo.latest_odds(engine, sport=sport, now=now)
@@ -89,6 +89,19 @@ def main() -> int:
                 "decimal": round(american_to_decimal(r.price), 4),
                 "fair": "" if pd.isna(r.fair_american) else cell(r.market, r.fair_american, r.point),
                 "pulled_at": iso(r.pulled_at), "book_updated": opt_iso(r.book_last_update),
+                "fair_prob": "" if pd.isna(r.fair_prob) else round(float(r.fair_prob), 5),
+            })
+
+        for r in res.signals.itertuples(index=False):
+            sig_rows.append({
+                "sport": label, "game_id": r.game_id, "game": f"{r.away_team} @ {r.home_team}",
+                "kickoff": iso(r.commence_time), "hours_to_kickoff": r.hours_to_kickoff,
+                "market": r.market, "outcome": r.outcome, "bet": describe_bet(r.market, r.outcome, r.point),
+                "book": r.book, "book_title": r.book_title, "price": format_american(r.price),
+                "implied_pct": f"{r.implied_pct:.2f}", "fair_pct": f"{r.fair_pct:.2f}", "edge_pct": f"{r.edge_pct:.2f}",
+                **{c: "" if pd.isna(getattr(r, c)) else f"{getattr(r, c):+.2f}"
+                   for c in ("pressure_1h", "pressure_6h", "pressure_24h", "sharp_6h")},
+                "signal": r.signal, "reason": r.reason, "pulled_at": opt_iso(r.pulled_at),
             })
 
         for r in res.ev.itertuples(index=False):
@@ -164,6 +177,7 @@ def main() -> int:
     write("history.csv", hist_rows, "h")
     write("moves.csv", move_rows, "m")
     write("outliers.csv", out_rows, "x")
+    write("signals.csv", sig_rows, "s")
 
     q = repo.latest_quota(engine) or {}
     last = repo.last_pull_time(engine)

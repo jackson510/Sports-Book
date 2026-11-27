@@ -13,6 +13,7 @@ from analysis.fair import fair_probabilities, prepare
 from analysis.movement import line_movement
 from analysis.odds_math import format_american, format_point
 from analysis.outliers import find_outliers
+from analysis.timing import entry_signals
 
 
 @dataclass
@@ -24,6 +25,7 @@ class AnalysisResult:
     arbs: pd.DataFrame
     outliers: pd.DataFrame
     movement: pd.DataFrame = field(default_factory=pd.DataFrame)
+    signals: pd.DataFrame = field(default_factory=pd.DataFrame)
 
     def summary(self) -> dict:
         m = self.movement
@@ -37,6 +39,7 @@ class AnalysisResult:
             "big_moves": int(len(big)),
             "top_edge_pct": float(self.ev["edge_pct"].max()) if not self.ev.empty else None,
             "top_arb_pct": float(self.arbs["profit_pct"].max()) if not self.arbs.empty else None,
+            "buy_now": int((self.signals["signal"] == "BUY NOW").sum()) if not self.signals.empty else 0,
         }
 
 
@@ -53,8 +56,10 @@ def run_analysis(latest: pd.DataFrame, cfg: dict, now: datetime, history: pd.Dat
     bettable = latest if books is None else latest[latest["book"].isin(books)]
     movement = pd.DataFrame()
     if history is not None and not history.empty:
-        hist = history if books is None else history[history["book"].isin(books)]
+        keep = None if books is None else set(books) | {a.get("sharp_book")}  # sharp moves feed timing signals
+        hist = history if keep is None else history[history["book"].isin(keep)]
         movement = line_movement(hist, now, a["movement"])
+    signals = entry_signals(latest, fair, movement, cfg, now, books=books)
     return AnalysisResult(
         latest=latest,
         fair=fair,
@@ -64,6 +69,7 @@ def run_analysis(latest: pd.DataFrame, cfg: dict, now: datetime, history: pd.Dat
                             all_combinations=bool(a.get("arbitrage", {}).get("all_combinations", True))),
         outliers=find_outliers(bettable, a["outliers"], min_books=int(a["consensus_min_books"])),
         movement=movement,
+        signals=signals,
     )
 
 

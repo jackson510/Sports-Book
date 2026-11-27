@@ -74,6 +74,23 @@ class RunLog(Base):
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+class Position(Base):
+    """A bet you placed, tracked like a stock position for hold / cash-out signals."""
+    __tablename__ = "positions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    game_id: Mapped[str] = mapped_column(String(64), index=True)
+    sport: Mapped[str] = mapped_column(String(64))
+    matchup: Mapped[str] = mapped_column(String(256))
+    market: Mapped[str] = mapped_column(String(16))
+    outcome: Mapped[str] = mapped_column(String(128))
+    point: Mapped[float | None] = mapped_column(Float, nullable=True)
+    price: Mapped[int] = mapped_column(Integer)
+    stake: Mapped[float] = mapped_column(Float)
+    book: Mapped[str] = mapped_column(String(64))
+    closed: Mapped[bool] = mapped_column(default=False)
+
+
 class AppSetting(Base):
     """Runtime settings changed from the dashboard (e.g. the update interval)."""
     __tablename__ = "app_settings"

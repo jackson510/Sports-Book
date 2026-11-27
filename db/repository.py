@@ -11,7 +11,7 @@ from sqlalchemy.engine import Engine
 
 from analysis.conferences import conference_for
 from db.database import from_naive_utc, session_scope, to_naive_utc
-from db.models import ApiUsage, AppSetting, Game, OddsSnapshot, Opportunity, RunLog
+from db.models import ApiUsage, AppSetting, Game, OddsSnapshot, Opportunity, Position, RunLog
 from providers.base import FetchResult
 
 ODDS_COLUMNS = ["pulled_at", "game_id", "sport", "home_team", "away_team", "commence_time", "book",
@@ -206,6 +206,34 @@ def upsert_opportunities(engine: Engine, opps: list[dict], now: datetime) -> lis
                 row.best_value = max(row.best_value, o["value"])
                 row.details = json.dumps(o["details"], default=str)
     return new
+
+
+def add_position(engine: Engine, game_id: str, sport: str, matchup: str, market: str, outcome: str,
+                 point: float | None, price: int, stake: float, book: str) -> int:
+    with session_scope(engine) as s:
+        p = Position(created_at=to_naive_utc(datetime.now(timezone.utc)), game_id=game_id, sport=sport,
+                     matchup=matchup, market=market, outcome=outcome, point=point, price=int(price),
+                     stake=float(stake), book=book, closed=False)
+        s.add(p)
+        s.flush()
+        return p.id
+
+
+def open_positions(engine: Engine, sport: str | None = None) -> list[dict]:
+    q = select(Position).where(Position.closed.is_(False))
+    if sport:
+        q = q.where(Position.sport == sport)
+    with session_scope(engine) as s:
+        return [{"id": p.id, "game_id": p.game_id, "sport": p.sport, "matchup": p.matchup, "market": p.market,
+                 "outcome": p.outcome, "point": p.point, "price": p.price, "stake": p.stake, "book": p.book,
+                 "created_at": from_naive_utc(p.created_at)} for p in s.scalars(q.order_by(Position.created_at))]
+
+
+def close_position(engine: Engine, position_id: int) -> None:
+    with session_scope(engine) as s:
+        p = s.get(Position, position_id)
+        if p:
+            p.closed = True
 
 
 def get_setting(engine: Engine, key: str) -> str | None:

@@ -88,6 +88,30 @@ python scripts/export_dashboard_data.py --out exports/
 
 Then replace each file under the same name in the web dashboard's Sources panel. Add `--demo` to export the sample data instead.
 
+## Buy & cash out (lines as stocks)
+
+The **Buy / cash out** tab in the local dashboard (and the **Buy & cash out** section of the web page) treats each side like a stock:
+
+- **Price** is the implied probability at the best book you can bet.
+- **Fair value** is the no-vig probability: Pinnacle's, or the consensus.
+- **Discount** is the edge.
+- **Trend** is how far the market moved against the side over 1, 6 and 24 hours, in implied-% points. A spread or total moving a point counts as 3 points. Pinnacle's 6-hour move is shown too.
+
+**When to buy:**
+
+- **BUY NOW:** below fair value and the price is rising, the sharp book is moving toward it, or kickoff is within 6 hours.
+- **BUY:** below fair value with no rush.
+- **WATCH:** within 1.5% of fair value and getting cheaper.
+- **AVOID:** no edge.
+
+**When to cash out:** log a bet you placed, and the app values it like a position you hold:
+
+- **Value now:** what the ticket is worth at today's fair odds.
+- **CLV:** whether you beat the market.
+- **Lockable profit:** what you'd guarantee by hedging at the best covering opposite price.
+
+The signal is **CASH OUT** when a profit is lockable and the line has started moving back against you, or kickoff is within an hour. It's **HOLD** while the ticket is worth more than you paid, and **HOLD (UNDERWATER)** when the line moved against you. Sportsbooks' own cash-out offers aren't in the odds feed, so this is the hedge-based equivalent, and it covers pregame only. The thresholds are under `analysis.timing` in `config.yaml`.
+
 ## Changing how often odds update
 
 You can pick 5, 10, 15, 30, 45 or 60 minutes, or every 2 or 5 hours. There are two ways to change it:
