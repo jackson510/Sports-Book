@@ -24,6 +24,7 @@ DEFAULTS: dict[str, Any] = {
         "regions": ["us", "us2"],
         "bookmakers": [],
         "reference_bookmakers": ["pinnacle"],
+        "extra_bookmakers": ["underdog"],
         "timeout_seconds": 20,
         "max_retries": 5,
         "backoff_base_seconds": 2,

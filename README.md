@@ -183,6 +183,10 @@ deploy/systemd/        service units;  Dockerfile + docker-compose.yml at the ro
 tests/                 pytest suite
 ```
 
+### Adding a book
+
+To request a book outside the `us`/`us2` regions, add its Odds API key to `provider.extra_bookmakers` in `config.yaml`. Underdog (`underdog`) is there by default. These books are requested in the same call as Pinnacle, so up to 10 of them add no credits. A book only appears in the comparisons if the API returns moneyline, spread or total prices for it. The Odds API lists Underdog under its DFS region, which mostly carries player props, so each run logs when Underdog comes back with no game lines.
+
 ### Swapping odds providers
 
 Subclass `providers.base.OddsProvider` and implement `fetch_odds(sport, markets, commence_from, commence_to)`. It must return a `FetchResult` of normalized `OddsRecord` rows (American prices; drop games that have already started) and quota info if the provider has any. Then register the new class in `providers/factory.py` and set `provider.name` in `config.yaml`. Nothing else needs to change.

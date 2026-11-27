@@ -36,7 +36,7 @@ MARKET_LABELS = {"spreads": "Spread", "totals": "Total", "h2h": "Moneyline"}
 SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 OTHER_GRAY = "#9c9c9c"
 CONSENSUS_INK = "#191919"
-BOOK_ORDER = ["draftkings", "fanduel", "betmgm", "williamhill_us", "espnbet", "betrivers", "fanatics", "pinnacle"]
+BOOK_ORDER = ["draftkings", "fanduel", "betmgm", "williamhill_us", "espnbet", "betrivers", "fanatics", "underdog", "pinnacle"]
 BEST_BG = "background-color: rgba(0, 138, 23, 0.16); font-weight: 600"
 
 

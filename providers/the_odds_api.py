@@ -93,6 +93,7 @@ class TheOddsAPIProvider(OddsProvider):
         self.regions = list(pcfg.get("regions") or ["us"])
         self.bookmakers = list(pcfg.get("bookmakers") or [])
         self.reference_bookmakers = list(pcfg.get("reference_bookmakers") or [])
+        self.extra_bookmakers = list(pcfg.get("extra_bookmakers") or [])
         self.timeout = float(pcfg.get("timeout_seconds", 20))
         self.max_retries = int(pcfg.get("max_retries", 5))
         self.backoff_base = float(pcfg.get("backoff_base_seconds", 2))
@@ -130,7 +131,8 @@ class TheOddsAPIProvider(OddsProvider):
             calls.append({**base, "bookmakers": ",".join(self.bookmakers)})
         else:
             calls.append({**base, "regions": ",".join(self.regions)})
-        ref = [b for b in self.reference_bookmakers if b not in self.bookmakers]
+        ref = list(dict.fromkeys(b for b in self.reference_bookmakers + self.extra_bookmakers
+                                 if b not in self.bookmakers))
         if ref:
             calls.append({**base, "bookmakers": ",".join(ref)})
 
@@ -156,4 +158,10 @@ class TheOddsAPIProvider(OddsProvider):
                 if key not in seen:
                     seen.add(key)
                     result.records.append(rec)
+        if result.records:
+            returned = {r.book for r in result.records}
+            for book in self.extra_bookmakers:
+                if book not in returned:
+                    log.info("%s: no %s prices returned for %s (the book may only offer player props here)",
+                             sport, "/".join(markets), book)
         return result

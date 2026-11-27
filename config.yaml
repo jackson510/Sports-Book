@@ -22,6 +22,11 @@ provider:
   # Sharp reference book(s), fetched in a separate call via the `bookmakers` parameter
   # (same credit cost as adding the eu region, but without dozens of EU books).
   reference_bookmakers: [pinnacle]
+  # Extra books you can bet that aren't in the regions above, requested by key in the same
+  # call as the reference books (up to 10 keys there cost the same as one region).
+  # Underdog is listed by The Odds API under its DFS region, which mostly carries player
+  # props; it only appears here if the API returns moneyline/spread/total prices for it.
+  extra_bookmakers: [underdog]
   timeout_seconds: 20
   max_retries: 5
   backoff_base_seconds: 2      # 2, 4, 8, 16, 32 seconds (+ jitter); Retry-After is honoured

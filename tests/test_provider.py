@@ -127,7 +127,7 @@ def test_odds_api_provider_merges_calls_and_tracks_quota():
     assert {r.book for r in res.records} == {"draftkings", "pinnacle"}
     first, second = sess.calls[0][1], sess.calls[1][1]
     assert first["regions"] == "us,us2" and "bookmakers" not in first
-    assert second["bookmakers"] == "pinnacle"
+    assert second["bookmakers"] == "pinnacle,underdog"   # extra books ride along with the reference call
     assert first["oddsFormat"] == "american" and first["markets"] == "h2h,spreads,totals"
 
 
@@ -145,3 +145,27 @@ def test_demo_provider_shifts_to_now():
     hist = prov.history("americanfootball_nfl", ["h2h", "spreads", "totals"])
     assert len(hist) >= 2 and hist[-1].pulled_at == now
     assert hist[0].pulled_at < hist[-1].pulled_at
+
+
+def test_extra_bookmaker_without_game_lines_is_logged(caplog):
+    future = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ev = event()
+    ev["commence_time"] = future
+    sess = FakeSession([FakeResp(200, [ev], {"x-requests-last": "6"}), FakeResp(200, [], {"x-requests-last": "3"})])
+    prov = TheOddsAPIProvider("KEY", DEFAULTS, session=sess)
+    with caplog.at_level("INFO"):
+        res = prov.fetch_odds("americanfootball_nfl", ["h2h", "spreads", "totals"])
+    assert res.quota.last_cost == 9          # Underdog adds no credits: same call as Pinnacle
+    assert "underdog" in caplog.text and "player props" in caplog.text
+
+
+def test_extra_bookmaker_with_game_lines_is_kept():
+    future = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ev = event()
+    ev["commence_time"] = future
+    ud = event(books=[{"key": "underdog", "title": "Underdog", "markets": [
+        {"key": "h2h", "outcomes": [{"name": "Home", "price": -145}, {"name": "Away", "price": 125}]}]}])
+    ud["commence_time"] = future
+    sess = FakeSession([FakeResp(200, [ev]), FakeResp(200, [ud])])
+    res = TheOddsAPIProvider("KEY", DEFAULTS, session=sess).fetch_odds("americanfootball_nfl", ["h2h"])
+    assert "underdog" in {r.book for r in res.records}
