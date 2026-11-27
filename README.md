@@ -80,6 +80,8 @@ The near-kickoff poller (every 20 minutes within 3 hours of a kickoff) runs only
 
 ## Hosted web dashboard
 
+The web dashboard shows live data only. It stays empty until you load an export from your own machine. The local dashboard also shows live data only; it never falls back to the sample data on its own (pass `-- --demo` to view the samples on purpose).
+
 A shareable web version of the dashboard reads CSV exports from the database. To refresh it with your own data, run:
 
 ```bash

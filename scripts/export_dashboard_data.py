@@ -165,6 +165,11 @@ def main() -> int:
                 "pulled_at": opt_iso(r.pulled_at), "book_updated": opt_iso(r.book_last_update),
             })
 
+    if not args.demo and not odds_rows:
+        print("No live odds in the database yet (run `python main.py --once` with ODDS_API_KEY set). "
+              "Nothing exported.", file=sys.stderr)
+        return 1
+
     def write(name, rows, id_prefix):
         df = pd.DataFrame(rows)
         df.insert(0, "id", [f"{id_prefix}{i + 1}" for i in range(len(df))])

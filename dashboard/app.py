@@ -51,12 +51,9 @@ def book_color(book: str, all_books: list[str]) -> str:
 # ---------- data ----------
 
 def db_url_from_args() -> tuple[str, bool]:
+    # Live data only, unless --demo is passed explicitly. No silent fallback to sample data.
     demo_flag = "--demo" in sys.argv
-    live = CFG["database"]["url"]
-    live_path = Path(resolve_db_url(live).replace("sqlite:///", ""))
-    if not demo_flag and live.startswith("sqlite") and not live_path.exists():
-        demo_flag = True  # nothing pulled yet; fall back to demo data
-    return (CFG["database"]["demo_url"] if demo_flag else live), demo_flag
+    return (CFG["database"]["demo_url"] if demo_flag else CFG["database"]["url"]), demo_flag
 
 
 @st.cache_resource
@@ -138,6 +135,9 @@ with st.sidebar:
 
 last_pull, quota, runs = load_status(db_url, st.session_state.bust)
 st.title("NFL & NCAAF line shopping")
+if not is_demo and not last_pull:
+    st.warning("No live odds yet. Add your key to .env (ODDS_API_KEY) and run `python main.py --once`, "
+               "or start the scheduler with `python main.py`. This page fills in after the first pull.")
 if is_demo:
     st.info("Demo mode: showing saved sample data (data/demo.db). Run `python main.py --once` with an API key "
             "to collect live odds.")
