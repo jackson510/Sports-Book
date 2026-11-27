@@ -1,0 +1,174 @@
+# FBS conference membership (2026 season alignment). The Odds API doesn't return conferences,
+# so teams are matched by the longest school-name prefix of the API's team name
+# ("Ohio State Buckeyes" -> "Ohio State"). Edit freely for realignment; add aliases as needed.
+ACC:
+  - Boston College
+  - California
+  - Cal
+  - Clemson
+  - Duke
+  - Florida State
+  - Georgia Tech
+  - Louisville
+  - Miami
+  - Miami FL
+  - NC State
+  - North Carolina State
+  - North Carolina
+  - Pittsburgh
+  - Pitt
+  - SMU
+  - Southern Methodist
+  - Stanford
+  - Syracuse
+  - Virginia
+  - Virginia Tech
+  - Wake Forest
+Big Ten:
+  - Illinois
+  - Indiana
+  - Iowa
+  - Maryland
+  - Michigan
+  - Michigan State
+  - Minnesota
+  - Nebraska
+  - Northwestern
+  - Ohio State
+  - Oregon
+  - Penn State
+  - Purdue
+  - Rutgers
+  - UCLA
+  - USC
+  - Southern California
+  - Washington
+  - Wisconsin
+Big 12:
+  - Arizona
+  - Arizona State
+  - Baylor
+  - BYU
+  - Brigham Young
+  - Cincinnati
+  - Colorado
+  - Houston
+  - Iowa State
+  - Kansas
+  - Kansas State
+  - Oklahoma State
+  - TCU
+  - Texas Christian
+  - Texas Tech
+  - UCF
+  - Central Florida
+  - Utah
+  - West Virginia
+SEC:
+  - Alabama
+  - Arkansas
+  - Auburn
+  - Florida
+  - Georgia
+  - Kentucky
+  - LSU
+  - Mississippi State
+  - Missouri
+  - Oklahoma
+  - Ole Miss
+  - Mississippi
+  - South Carolina
+  - Tennessee
+  - Texas
+  - Texas A&M
+  - Vanderbilt
+Pac-12:
+  - Boise State
+  - Colorado State
+  - Fresno State
+  - Oregon State
+  - San Diego State
+  - Texas State
+  - Utah State
+  - Washington State
+Mountain West:
+  - Air Force
+  - Hawaii
+  - Nevada
+  - New Mexico
+  - North Dakota State
+  - Northern Illinois
+  - San Jose State
+  - UNLV
+  - UTEP
+  - Wyoming
+American:
+  - Army
+  - Charlotte
+  - East Carolina
+  - Florida Atlantic
+  - FAU
+  - Memphis
+  - Navy
+  - North Texas
+  - Rice
+  - South Florida
+  - USF
+  - Temple
+  - Tulane
+  - Tulsa
+  - UAB
+  - UTSA
+Sun Belt:
+  - Appalachian State
+  - App State
+  - Arkansas State
+  - Coastal Carolina
+  - Georgia Southern
+  - Georgia State
+  - James Madison
+  - Louisiana
+  - Louisiana Lafayette
+  - UL Monroe
+  - Louisiana Monroe
+  - ULM
+  - Louisiana Tech
+  - Marshall
+  - Old Dominion
+  - South Alabama
+  - Southern Miss
+  - Southern Mississippi
+  - Troy
+Conference USA:
+  - Delaware
+  - FIU
+  - Florida International
+  - Jacksonville State
+  - Kennesaw State
+  - Liberty
+  - Middle Tennessee
+  - Missouri State
+  - New Mexico State
+  - Sam Houston
+  - Sam Houston State
+  - Western Kentucky
+MAC:
+  - Akron
+  - Ball State
+  - Bowling Green
+  - Buffalo
+  - Central Michigan
+  - Eastern Michigan
+  - Kent State
+  - Miami OH
+  - Miami Ohio
+  - Ohio
+  - Sacramento State
+  - Toledo
+  - Western Michigan
+Independent:
+  - Notre Dame
+  - UConn
+  - Connecticut
+  - UMass
+  - Massachusetts

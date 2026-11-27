@@ -1,0 +1,16 @@
+# Install: see README "Run in the background with systemd". Edit User and paths first.
+[Unit]
+Description=Sports-Book odds scheduler (fetch + analyze hourly)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=YOUR_USER
+WorkingDirectory=/home/YOUR_USER/Sports-Book
+ExecStart=/home/YOUR_USER/Sports-Book/.venv/bin/python main.py
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

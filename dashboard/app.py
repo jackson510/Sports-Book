@@ -1,0 +1,389 @@
+"""Streamlit dashboard.
+
+    streamlit run dashboard/app.py            # live database (data/odds.db)
+    streamlit run dashboard/app.py -- --demo  # demo database (run `python main.py --demo --once` first)
+"""
+from __future__ import annotations
+
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import pandas as pd  # noqa: E402
+import plotly.graph_objects as go  # noqa: E402
+import streamlit as st  # noqa: E402
+
+from analysis.best_lines import best_flags  # noqa: E402
+from analysis.fair import with_fair  # noqa: E402
+from analysis.movement import CONSENSUS, series_for_chart  # noqa: E402
+from analysis.odds_math import format_american, format_point  # noqa: E402
+from analysis.report import describe_bet, run_analysis  # noqa: E402
+from core.config import enabled_sports, load_config, resolve_db_url, sport_label  # noqa: E402
+from db import repository as repo  # noqa: E402
+from db.database import get_engine  # noqa: E402
+
+st.set_page_config(page_title="Sports-Book: NFL & NCAAF line shopping", layout="wide")
+
+CFG = load_config()
+TZ = CFG["dashboard"].get("timezone", "UTC")
+MARKET_LABELS = {"spreads": "Spread", "totals": "Total", "h2h": "Moneyline"}
+
+# Reference categorical palette (fixed order). Color follows the book, never its rank.
+SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+OTHER_GRAY = "#9c9c9c"
+CONSENSUS_INK = "#191919"
+BOOK_ORDER = ["draftkings", "fanduel", "betmgm", "williamhill_us", "espnbet", "betrivers", "fanatics", "pinnacle"]
+BEST_BG = "background-color: rgba(0, 138, 23, 0.16); font-weight: 600"
+
+
+def book_color(book: str, all_books: list[str]) -> str:
+    ordered = [b for b in BOOK_ORDER if b in all_books] + sorted(b for b in all_books if b not in BOOK_ORDER)
+    idx = ordered.index(book) if book in ordered else 99
+    return SERIES[idx] if idx < len(SERIES) else OTHER_GRAY
+
+
+# ---------- data ----------
+
+def db_url_from_args() -> tuple[str, bool]:
+    demo_flag = "--demo" in sys.argv
+    live = CFG["database"]["url"]
+    live_path = Path(resolve_db_url(live).replace("sqlite:///", ""))
+    if not demo_flag and live.startswith("sqlite") and not live_path.exists():
+        demo_flag = True  # nothing pulled yet; fall back to demo data
+    return (CFG["database"]["demo_url"] if demo_flag else live), demo_flag
+
+
+@st.cache_resource
+def engine_for(url: str):
+    return get_engine(url)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_sport(url: str, sport: str, _bust: int):
+    eng = engine_for(url)
+    now = datetime.now(timezone.utc)
+    latest = repo.latest_odds(eng, sport=sport, now=now)
+    games = repo.games_frame(eng, sport=sport)
+    history = repo.odds_history(eng, game_ids=latest["game_id"].unique().tolist()) if not latest.empty else latest
+    return latest, history, games
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_status(url: str, _bust: int):
+    eng = engine_for(url)
+    return repo.last_pull_time(eng), repo.latest_quota(eng), repo.recent_runs(eng, limit=10)
+
+
+def local(ts) -> str:
+    if ts is None or pd.isna(ts):
+        return "never"
+    return pd.Timestamp(ts).tz_convert(TZ).strftime("%a %b %d, %I:%M %p %Z")
+
+
+def matchup(df: pd.DataFrame) -> pd.Series:
+    return df["away_team"] + " @ " + df["home_team"]
+
+
+# ---------- sidebar ----------
+
+if "bust" not in st.session_state:
+    st.session_state.bust = 0
+
+db_url, is_demo = db_url_from_args()
+with st.sidebar:
+    st.header("Filters")
+    if st.button("Refresh data", use_container_width=True):
+        st.session_state.bust += 1
+    min_edge = st.slider("Minimum +EV edge (%)", 0.0, 15.0, float(CFG["analysis"]["min_edge_pct"]), 0.5)
+    bankroll = st.number_input("Arbitrage bankroll ($)", min_value=10.0, value=float(CFG["analysis"]["bankroll"]),
+                               step=50.0)
+    days = st.slider("Kickoffs within (days)", 1, 14, 8)
+
+latest_by_sport, history_by_sport, games_by_sport = {}, {}, {}
+for sp in enabled_sports(CFG):
+    latest_by_sport[sp], history_by_sport[sp], games_by_sport[sp] = load_sport(db_url, sp, st.session_state.bust)
+
+all_books_df = pd.concat([d[["book", "book_title"]] for d in latest_by_sport.values() if not d.empty]
+                         or [pd.DataFrame(columns=["book", "book_title"])]).drop_duplicates("book")
+book_titles = dict(zip(all_books_df["book"], all_books_df["book_title"]))
+all_books = sorted(book_titles, key=lambda b: (b not in BOOK_ORDER, BOOK_ORDER.index(b) if b in BOOK_ORDER else 0, b))
+non_bettable = set(CFG["analysis"].get("non_bettable_books") or [])
+
+with st.sidebar:
+    selected_books = st.multiselect(
+        "Books I can bet", all_books, default=[b for b in all_books if b not in non_bettable],
+        format_func=lambda b: book_titles.get(b, b),
+        help="Hidden books are excluded from best lines, +EV and arbitrage. Fair odds still use every book "
+             "(including Pinnacle as the sharp baseline).")
+    show_sharp = st.checkbox("Show Pinnacle column on the odds board", value=True)
+    today = datetime.now(timezone.utc).astimezone().date()
+    date_range = st.date_input("Kickoff dates", value=(today, today + timedelta(days=days)))
+
+# ---------- header ----------
+
+last_pull, quota, runs = load_status(db_url, st.session_state.bust)
+st.title("NFL & NCAAF line shopping")
+if is_demo:
+    st.info("Demo mode: showing saved sample data (data/demo.db). Run `python main.py --once` with an API key "
+            "to collect live odds.")
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Last updated", pd.Timestamp(last_pull).tz_convert(TZ).strftime("%b %d %I:%M %p") if last_pull else "never",
+          help=local(last_pull) if last_pull else None)
+c2.metric("API credits remaining", f"{quota['remaining']:,}" if quota and quota["remaining"] is not None else "n/a")
+c3.metric("API credits used", f"{quota['used']:,}" if quota and quota["used"] is not None else "n/a")
+c4.metric("Last run", f"{runs.iloc[0]['status']} ({runs.iloc[0]['trigger']})" if not runs.empty else "n/a")
+
+
+def apply_filters(sport: str, latest: pd.DataFrame, games: pd.DataFrame, conferences: list[str] | None):
+    if latest.empty:
+        return latest
+    df = latest
+    if isinstance(date_range, (list, tuple)) and len(date_range) == 2:
+        start = pd.Timestamp(date_range[0]).tz_localize(TZ)
+        end = pd.Timestamp(date_range[1]).tz_localize(TZ) + pd.Timedelta(days=1)
+        df = df[(df["commence_time"] >= start) & (df["commence_time"] < end)]
+    if conferences:
+        g = games[games["home_conference"].isin(conferences) | games["away_conference"].isin(conferences)]
+        df = df[df["game_id"].isin(g["game_id"])]
+    return df
+
+
+# ---------- panels ----------
+
+def cell_text(market: str, price, point) -> str:
+    if pd.isna(price):
+        return ""
+    if market == "h2h":
+        return format_american(price)
+    return f"{format_point(point, signed=(market == 'spreads'))} ({format_american(price)})"
+
+
+def odds_board(latest: pd.DataFrame, market: str, books: list[str], fair_df: pd.DataFrame):
+    df = latest[latest["market"] == market].copy()
+    shown_books = [b for b in all_books if b in books or (show_sharp and b in non_bettable)]
+    df = df[df["book"].isin(shown_books)]
+    if df.empty:
+        st.write("No odds for this market.")
+        return
+    bettable = df[df["book"].isin(books)]
+    flags = best_flags(bettable).reindex(df.index, fill_value=False)
+    df["best"] = flags
+    df["cell"] = [cell_text(market, p, pt) for p, pt in zip(df["price"], df["point"])]
+    df["Game"] = matchup(df)
+    df["Kickoff"] = df["commence_time"].map(lambda t: t.tz_convert(TZ).strftime("%a %m/%d %I:%M %p"))
+    df["Side"] = df["outcome"]
+    idx = ["Kickoff", "Game", "Side"]
+    df = df.sort_values(["commence_time", "game_id", "outcome"])
+    table = df.pivot_table(index=idx, columns="book", values="cell", aggfunc="first", sort=False)
+    best = df.pivot_table(index=idx, columns="book", values="best", aggfunc="first", sort=False)
+    cols = [b for b in shown_books if b in table.columns]
+    table, best = table[cols], best.reindex(columns=cols).fillna(False).astype(bool)
+    # no-vig fair price at the most common number
+    if fair_df is not None and not fair_df.empty:
+        fr = with_fair(df[df["book"].isin(books)], fair_df)
+        fr = fr.dropna(subset=["fair_prob"])
+        if not fr.empty:
+            fr["fair_txt"] = [cell_text(market, a, p) for a, p in zip(fr["fair_american"], fr["point"])]
+            fr = fr.groupby(idx, sort=False).agg(fair=("fair_txt", lambda s: s.mode().iloc[0]))
+            table["No-vig fair"] = fr["fair"].reindex(table.index).fillna("")
+            best["No-vig fair"] = False
+    table = table.rename(columns=lambda b: book_titles.get(b, b)).fillna("")
+    best.columns = table.columns
+    styler = table.style.apply(lambda _: best.map(lambda v: BEST_BG if v else ""), axis=None)
+    st.dataframe(styler, use_container_width=True, height=min(900, 38 + 35 * len(table)))
+    st.caption("Highlighted = best number, then best price, among the books you selected. "
+               "Fair = Pinnacle no-vig price at that number (or median of all books if Pinnacle doesn't offer it).")
+
+
+def ev_panel(res):
+    ev = res.ev
+    if ev.empty:
+        st.write(f"No +EV bets with edge of at least {min_edge}%.")
+        return
+    out = pd.DataFrame({
+        "Kickoff": ev["commence_time"].map(lambda t: t.tz_convert(TZ).strftime("%a %m/%d %I:%M %p")),
+        "Game": matchup(ev),
+        "Bet": [describe_bet(m, o, p) for m, o, p in zip(ev["market"], ev["outcome"], ev["point"])],
+        "Book": ev["book_title"],
+        "Price": ev["price"].map(format_american),
+        "Fair": ev["fair_american"].map(format_american),
+        "Fair source": ev["fair_source"],
+        "Edge %": ev["edge_pct"],
+        "EV per $100": ev["ev_per_100"],
+        "Kelly %": ev["kelly_pct"],
+        "Check": ev["suspicious"].map(lambda s: "Suspicious: verify" if s else ""),
+    })
+    st.dataframe(out, use_container_width=True, hide_index=True,
+                 column_config={"Edge %": st.column_config.NumberColumn(format="%.2f%%"),
+                                "EV per $100": st.column_config.NumberColumn(format="$%.2f"),
+                                "Kelly %": st.column_config.NumberColumn(format="%.2f%%")})
+    st.caption("Edge = fair win probability x decimal odds - 1. EV per $100 = edge x $100. "
+               "Kelly % is full Kelly; most bettors stake a fraction of it.")
+
+
+def arb_panel(res):
+    arbs = res.arbs
+    if arbs.empty:
+        st.write("No arbitrage opportunities among your selected books.")
+        return
+    for r in arbs.itertuples(index=False):
+        title = (f"{r.profit_pct:.2f}% guaranteed  |  {r.away_team} @ {r.home_team}  |  "
+                 f"{MARKET_LABELS[r.market]}{'  |  middle' if r.is_middle else ''}")
+        with st.expander(title, expanded=True):
+            legs = pd.DataFrame([{
+                "Book": lg["book_title"],
+                "Bet": describe_bet(r.market, lg["outcome"], lg["point"]),
+                "Price": format_american(lg["price"]),
+                "Stake": lg["stake"], "Returns if it wins": lg["payout"],
+            } for lg in r.legs])
+            st.dataframe(legs, hide_index=True, use_container_width=True,
+                         column_config={"Stake": st.column_config.NumberColumn(format="$%.2f"),
+                                        "Returns if it wins": st.column_config.NumberColumn(format="$%.2f")})
+            st.write(f"Total stake ${r.bankroll:,.2f}: guaranteed profit **${r.guaranteed_profit:,.2f}** "
+                     f"(kickoff {local(r.commence_time)}).")
+            if r.is_middle:
+                st.caption("The numbers differ, so a result landing between them wins both bets (a middle).")
+    st.caption("Lines move fast: confirm both prices are still live before placing. Books may limit arbers.")
+
+
+def line_chart(series: pd.DataFrame, y: str, title: str, books_present: list[str], fmt: str):
+    fig = go.Figure()
+    for book in [b for b in books_present if b != CONSENSUS] + ([CONSENSUS] if CONSENSUS in books_present else []):
+        s = series[series["book"] == book]
+        if s.empty:
+            continue
+        is_cons = book == CONSENSUS
+        name = "Consensus" if is_cons else book_titles.get(book, book)
+        custom = s["price"].map(format_american) if y == "point" else s["point"].map(
+            lambda p: "" if pd.isna(p) else f"{p:g}")
+        fig.add_trace(go.Scatter(
+            x=s["pulled_at"].dt.tz_convert(TZ), y=s[y], name=name, mode="lines+markers", line_shape="hv",
+            line=dict(width=3 if is_cons else 2, color=CONSENSUS_INK if is_cons else book_color(book, all_books),
+                      dash="dot" if is_cons else "solid"),
+            marker=dict(size=8), customdata=custom,
+            hovertemplate=f"{name}: %{{y{fmt}}}" + (" (%{customdata})" if y == "point" else "") + "<extra></extra>",
+        ))
+    fig.update_layout(title=title, hovermode="x unified", height=360, margin=dict(l=10, r=10, t=50, b=10),
+                      legend=dict(orientation="h", yanchor="bottom", y=-0.35),
+                      xaxis=dict(showgrid=False), yaxis=dict(gridcolor="rgba(128,128,128,0.15)", zeroline=False))
+    st.plotly_chart(fig, use_container_width=True, theme="streamlit")
+
+
+def movement_panel(latest: pd.DataFrame, history: pd.DataFrame, books: list[str], mv: pd.DataFrame, key: str):
+    if latest.empty or history.empty:
+        st.write("No history yet.")
+        return
+    games = latest.drop_duplicates("game_id").sort_values("commence_time")
+    labels = {g.game_id: f"{g.away_team} @ {g.home_team} ({local(g.commence_time)})" for g in games.itertuples()}
+    c1, c2, c3 = st.columns([3, 1, 2])
+    gid = c1.selectbox("Game", list(labels), format_func=labels.get, key=f"{key}_game")
+    market = c2.selectbox("Market", ["spreads", "totals", "h2h"], format_func=MARKET_LABELS.get, key=f"{key}_mkt")
+    outcomes = sorted(latest[(latest["game_id"] == gid) & (latest["market"] == market)]["outcome"].unique())
+    if not outcomes:
+        st.write("No odds for this market.")
+        return
+    outcome = c3.selectbox("Side", outcomes, key=f"{key}_side")
+    hist_books = [b for b in all_books if b in books or b in non_bettable]
+    default = hist_books[:8]
+    chosen = st.multiselect("Books on chart (up to 8 colors; consensus always shown)", hist_books, default=default,
+                            format_func=lambda b: book_titles.get(b, b), key=f"{key}_books", max_selections=8)
+    series = series_for_chart(history, gid, market, outcome, books=chosen)
+    if series.empty:
+        st.write("No history for this selection.")
+        return
+    present = list(dict.fromkeys(series["book"]))
+    if market != "h2h":
+        line_chart(series, "point", f"{outcome}: {MARKET_LABELS[market].lower()} number", present, ":+g"
+                   if market == "spreads" else ":g")
+    line_chart(series, "implied_pct", f"{outcome}: price as implied probability (%)", present, ":.1f")
+    if mv is not None and not mv.empty:
+        rows = mv[(mv["game_id"] == gid) & (mv["market"] == market) & (mv["outcome"] == outcome)]
+        if not rows.empty:
+            wins = CFG["analysis"]["movement"]["windows_hours"]
+            show = pd.DataFrame({
+                "Book": rows["book_title"],
+                "Open": [cell_text(market, p, pt) for p, pt in zip(rows["open_price"], rows["open_point"])],
+                "Now": [cell_text(market, p, pt) for p, pt in zip(rows["cur_price"], rows["cur_point"])],
+                "Pts since open": rows["chg_open_pts"],
+                **{f"Pts {w}h": rows[f"chg_{w}h_pts"] for w in wins},
+                "Implied % since open": rows["chg_open_prob"],
+                **{f"Implied % {w}h": rows[f"chg_{w}h_prob"] for w in wins},
+                "Flags": rows["flags"],
+            })
+            st.dataframe(show, hide_index=True, use_container_width=True)
+
+
+def moves_and_outliers(res):
+    mv = res.movement
+    st.subheader("Big moves (consensus line)")
+    if mv.empty or not mv["is_big_move"].any():
+        st.write("No big moves.")
+    else:
+        big = mv[(mv["book"] == CONSENSUS) & mv["is_big_move"]].copy()
+        big = big.drop_duplicates(["game_id", "market"])
+        st.dataframe(pd.DataFrame({
+            "Game": matchup(big), "Market": big["market"].map(MARKET_LABELS), "Side": big["outcome"],
+            "Open": [cell_text(m, p, pt) for m, p, pt in zip(big["market"], big["open_price"], big["open_point"])],
+            "Now": [cell_text(m, p, pt) for m, p, pt in zip(big["market"], big["cur_price"], big["cur_point"])],
+            "Flags": big["flags"],
+        }), hide_index=True, use_container_width=True)
+    st.subheader("Outliers and stale lines")
+    out = res.outliers
+    if out.empty:
+        st.write("No outliers.")
+    else:
+        st.dataframe(pd.DataFrame({
+            "Book": out["book_title"], "Game": matchup(out), "Market": out["market"].map(
+                lambda m: MARKET_LABELS.get(m, m)),
+            "Line": [cell_text(m, p, pt) if m in MARKET_LABELS else "" for m, p, pt in
+                     zip(out["market"], out["price"], out["point"])],
+            "Consensus": out["consensus_point"].map(lambda p: "" if p is None or pd.isna(p) else f"{p:g}"),
+            "Why": out["reason"],
+        }), hide_index=True, use_container_width=True)
+        st.caption("Lines far from consensus are often stale. Grab them quickly or treat them with suspicion.")
+
+
+# ---------- tabs ----------
+
+sports = enabled_sports(CFG)
+tabs = st.tabs([sport_label(CFG, s) for s in sports])
+now = datetime.now(timezone.utc)
+for sport, tab in zip(sports, tabs):
+    with tab:
+        latest, history, games = latest_by_sport[sport], history_by_sport[sport], games_by_sport[sport]
+        conferences = None
+        if sport.endswith("ncaaf") and not games.empty:
+            confs = sorted(set(games["home_conference"].dropna()) | set(games["away_conference"].dropna()))
+            conferences = st.multiselect("Conference", confs, key=f"{sport}_conf",
+                                         help="Shows games involving at least one team from these conferences")
+        flt = apply_filters(sport, latest, games, conferences)
+        if flt.empty:
+            st.write("No upcoming games match the filters.")
+            continue
+        hist = history[history["game_id"].isin(flt["game_id"].unique())] if not history.empty else history
+        res = run_analysis(flt, CFG, now, history=hist, books=selected_books, min_edge_pct=min_edge,
+                           bankroll=bankroll)
+        s = res.summary()
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Upcoming games", s["games"])
+        m2.metric("+EV bets", s["ev_bets"], help=f"edge of at least {min_edge}%")
+        m3.metric("Arbitrage", s["arbs"])
+        m4.metric("Big moves", s["big_moves"])
+
+        board, ev_tab, arb_tab, mv_tab, out_tab = st.tabs(
+            ["Odds board", f"+EV ({s['ev_bets']})", f"Arbitrage ({s['arbs']})", "Line movement",
+             "Big moves & outliers"])
+        with board:
+            market = st.radio("Market", ["spreads", "totals", "h2h"], format_func=MARKET_LABELS.get,
+                              horizontal=True, key=f"{sport}_board_mkt")
+            odds_board(flt, market, selected_books, res.fair)
+        with ev_tab:
+            ev_panel(res)
+        with arb_tab:
+            arb_panel(res)
+        with mv_tab:
+            movement_panel(flt, hist, selected_books, res.movement, key=sport)
+        with out_tab:
+            moves_and_outliers(res)

@@ -1,0 +1,24 @@
+# docker compose up -d --build        -> scheduler + dashboard on http://localhost:8501
+services:
+  scheduler:
+    build: .
+    command: python main.py
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./config.yaml:/app/config.yaml:ro
+    restart: unless-stopped
+
+  dashboard:
+    build: .
+    command: streamlit run dashboard/app.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+    env_file: .env
+    ports:
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - ./data:/app/data
+      - ./config.yaml:/app/config.yaml:ro
+    depends_on:
+      - scheduler
+    restart: unless-stopped

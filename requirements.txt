@@ -1,0 +1,10 @@
+requests>=2.31
+python-dotenv>=1.0
+PyYAML>=6.0
+SQLAlchemy>=2.0
+pandas>=2.1
+numpy>=1.26
+APScheduler>=3.10,<4
+streamlit>=1.35
+plotly>=5.20
+pytest>=8.0
