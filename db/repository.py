@@ -101,6 +101,16 @@ def latest_odds(engine: Engine, sport: str | None = None, now: datetime | None =
     return df.reset_index(drop=True)
 
 
+def pulls_by_sport(engine: Engine) -> dict[str, set]:
+    """Distinct pull times already stored, per sport (to make imports idempotent)."""
+    with engine.connect() as conn:
+        rows = conn.execute(select(OddsSnapshot.sport, OddsSnapshot.pulled_at).distinct()).all()
+    out: dict[str, set] = {}
+    for sport, pulled in rows:
+        out.setdefault(sport, set()).add(pd.Timestamp(pulled, tz="UTC").floor("s"))
+    return out
+
+
 def odds_history(engine: Engine, game_ids: Iterable[str] | None = None, sport: str | None = None,
                  since: datetime | None = None, market: str | None = None) -> pd.DataFrame:
     q = select(*[getattr(OddsSnapshot, c) for c in ODDS_COLUMNS])

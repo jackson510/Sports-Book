@@ -78,6 +78,16 @@ To use fewer credits:
 
 The near-kickoff poller (every 20 minutes within 3 hours of a kickoff) runs only when the remaining credits still cover the regular schedule plus `min_quota_reserve`. It finds kickoff times in the local DB, which costs no credits.
 
+## Week-to-week line log and game lookup
+
+Every pull is kept. In `sports-apis`, `export_data.py` writes each pull to `data/odds_log/odds_<sport>_<UTC time>.csv.gz`, which is never overwritten. Import the whole folder (pulls already imported are skipped):
+
+```bash
+python scripts/import_odds_csv.py ../sports-apis/data/odds_log
+```
+
+Pregame lines for games that have since kicked off are kept, so the history covers every game. The web export writes `games.csv` (every logged game, with its football week, Tuesday to Monday) and `line_log.csv`. The line log records each book's opening line, every change and the latest line, plus the consensus. The web page's **Game lookup** tab searches these: pick a game to see every book's spread, total and moneyline (now and at open) and charts of how each moved.
+
 ## Hosted web dashboard
 
 The web dashboard shows live data only. It stays empty until you load an export from your own machine. The local dashboard also shows live data only; it never falls back to the sample data on its own (pass `-- --demo` to view the samples on purpose).

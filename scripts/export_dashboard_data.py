@@ -3,7 +3,8 @@
     python scripts/export_dashboard_data.py --out exports/          # live DB (data/odds.db)
     python scripts/export_dashboard_data.py --demo --out exports/   # demo DB
 
-Writes odds.csv, ev.csv, arb_legs.csv, history.csv, moves.csv, outliers.csv, signals.csv and status.csv.
+Writes odds.csv, ev.csv, arb_legs.csv, history.csv, moves.csv, outliers.csv, signals.csv, games.csv,
+line_log.csv and status.csv.
 Replace the matching files in the web dashboard's Sources panel to update it.
 Values are pre-formatted exactly as the page shows them.
 """
@@ -51,6 +52,63 @@ def line_txt(market: str, point) -> str:
     if point is None or pd.isna(point):
         return ""
     return format_point(point, signed=(market == "spreads"))
+
+
+def week_start(kick: pd.Timestamp, tz: str) -> pd.Timestamp:
+    """Football week, Tuesday to Monday (so Thursday-Monday NFL games share a week), in local time."""
+    d = kick.tz_convert(tz).normalize().tz_localize(None)
+    return d - pd.Timedelta(days=(d.weekday() - 1) % 7)
+
+
+def line_log(engine, cfg, now) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Every game ever pulled, plus a change-only log of every line (and the consensus) over time.
+
+    For each game/book/market/side the log keeps the opening snapshot, every snapshot where the number or the
+    price changed, and the latest snapshot, so it stays small while keeping the full week-to-week history.
+    """
+    tz = cfg["dashboard"].get("timezone", "America/New_York")
+    hist = repo.odds_history(engine)
+    gcols = ["game_id", "sport", "game", "away", "home", "kickoff", "week_start", "week", "status", "away_conf",
+             "home_conf", "first_pulled", "last_pulled", "pulls", "books"]
+    lcols = ["sport", "game_id", "market", "outcome", "book", "book_title", "pulled_at", "point", "price",
+             "implied_pct"]
+    if hist.empty:
+        return pd.DataFrame(columns=gcols), pd.DataFrame(columns=lcols)
+    labels = {s: sport_label(cfg, s) for s in hist["sport"].unique()}
+    # games: kickoff from each game's newest snapshot
+    newest = hist.sort_values("pulled_at").groupby("game_id").tail(1).set_index("game_id")
+    agg = hist.groupby("game_id").agg(first_pulled=("pulled_at", "min"), last_pulled=("pulled_at", "max"),
+                                      pulls=("pulled_at", "nunique"), books=("book", "nunique"))
+    games = []
+    for gid, r in newest.iterrows():
+        ws = week_start(r["commence_time"], tz)
+        cfb = r["sport"].endswith("ncaaf")
+        games.append({
+            "game_id": gid, "sport": labels[r["sport"]], "game": f"{r['away_team']} @ {r['home_team']}",
+            "away": r["away_team"], "home": r["home_team"], "kickoff": iso(r["commence_time"]),
+            "week_start": ws.strftime("%Y-%m-%d"), "week": f"Week of {ws:%b} {ws.day}",
+            "status": "upcoming" if r["commence_time"] > pd.Timestamp(now) else "started",
+            "away_conf": (conference_for(r["away_team"]) or "") if cfb else "",
+            "home_conf": (conference_for(r["home_team"]) or "") if cfb else "",
+            "first_pulled": iso(agg.at[gid, "first_pulled"]), "last_pulled": iso(agg.at[gid, "last_pulled"]),
+            "pulls": int(agg.at[gid, "pulls"]), "books": int(agg.at[gid, "books"]),
+        })
+    games_df = pd.DataFrame(games, columns=gcols).sort_values(["kickoff", "game"]).reset_index(drop=True)
+    # change-only log, including the consensus pseudo-book
+    h = add_consensus(hist).sort_values("pulled_at")
+    key = ["game_id", "book", "market", "outcome"]
+    prev_pt = h.groupby(key)["point"].shift()
+    prev_px = h.groupby(key)["price"].shift()
+    changed = (h["price"] != prev_px) | ~((h["point"] == prev_pt) | (h["point"].isna() & prev_pt.isna()))
+    last = h.groupby(key).cumcount(ascending=False) == 0
+    h = h[changed | last]
+    log = pd.DataFrame({
+        "sport": h["sport"].map(labels), "game_id": h["game_id"], "market": h["market"], "outcome": h["outcome"],
+        "book": h["book"], "book_title": h["book_title"], "pulled_at": h["pulled_at"].map(iso),
+        "point": h["point"].map(lambda p: "" if pd.isna(p) else f"{p:g}"), "price": h["price"].astype(int),
+        "implied_pct": h["price"].map(lambda p: f"{100 / american_to_decimal(p):.2f}"),
+    }, columns=lcols)
+    return games_df, log.reset_index(drop=True)
 
 
 def main() -> int:
@@ -183,6 +241,13 @@ def main() -> int:
     write("moves.csv", move_rows, "m")
     write("outliers.csv", out_rows, "x")
     write("signals.csv", sig_rows, "s")
+
+    games_df, log_df = line_log(engine, cfg, now)
+    games_df.to_csv(out / "games.csv", index=False)
+    print(f"games.csv: {len(games_df)} rows")
+    log_df.insert(0, "id", [f"l{i + 1}" for i in range(len(log_df))])
+    log_df.to_csv(out / "line_log.csv", index=False)
+    print(f"line_log.csv: {len(log_df)} rows")
 
     q = repo.latest_quota(engine) or {}
     last = repo.last_pull_time(engine)

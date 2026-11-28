@@ -35,3 +35,31 @@ def test_import_needs_sport_in_name(tmp_path):
     p = write(tmp_path, "odds_nba_2026-11-27.csv", [])
     with pytest.raises(SystemExit):
         load_file(p, NOW)
+
+
+def test_import_keeps_pregame_lines_of_games_that_started_since(tmp_path):
+    # pulled at 20:32 for a 21:00 kickoff; it's 20:50 "now" in another test, here much later: still kept
+    p = write(tmp_path, "odds_nfl_2026-11-27T2032Z.csv.gz".replace(".gz", ""), [
+        "g,2026-11-27T21:00:00Z,A,H,draftkings,h2h,H,,-150,2026-11-27T20:32:10Z",
+    ])
+    res, stats = load_file(p, NOW + timedelta(days=7))
+    assert {r.game_id for r in res.records} == {"g"} and stats["skipped_started"] == 0
+
+
+def test_line_log_is_change_only_and_keeps_played_games(tmp_path):
+    import pandas as pd
+    from core.config import DEFAULTS
+    from db import repository as repo
+    from db.database import get_engine
+    from scripts.export_dashboard_data import line_log
+    e = get_engine(f"sqlite:///{tmp_path}/l.db")
+    rows = ["g,2026-11-29T18:00:00Z,A,H,draftkings,spreads,H,-3,-110,{t}", "g,2026-11-29T18:00:00Z,A,H,draftkings,spreads,A,3,-110,{t}"]
+    for i, (t, line) in enumerate([("2026-11-27T20:00:00Z", -3), ("2026-11-27T21:00:00Z", -3), ("2026-11-27T22:00:00Z", -3.5)]):
+        f = write(tmp_path, f"odds_nfl_{i}.csv", [r.format(t=t).replace(",-3,", f",{line},").replace(",3,", f",{-line:g},") for r in rows])
+        res, _ = load_file(f, NOW)
+        repo.save_fetch(e, res, "t")
+    games, log = line_log(e, DEFAULTS, datetime(2026, 12, 5, tzinfo=timezone.utc))   # a week later: game played
+    assert games.iloc[0]["status"] == "started" and games.iloc[0]["week"] == "Week of Nov 24" and games.iloc[0]["pulls"] == 3
+    dk_home = log[(log.book == "draftkings") & (log.outcome == "H")]
+    assert list(dk_home["point"]) == ["-3", "-3.5"]          # 3 pulls, 1 unchanged -> 2 rows (open, change)
+    assert set(log["book"]) == {"draftkings", "consensus"}
